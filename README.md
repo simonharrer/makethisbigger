@@ -7,8 +7,7 @@
 [![“Make this bigger.” Talk and point at your screen; your coding agent changes the code.](media/keyvisual.png)](https://makethisbigger.com)
 
 **Show Claude what you mean.** Talk while pointing at your screen with the mouse, and /visual turns it
-into batches your coding agent can act on. You start it by typing `/visual` in your agent; its command and its
-website are called makethisbigger ([makethisbigger.com](https://makethisbigger.com)).
+into batches your coding agent can act on. You start it by typing `/visual` in your agent.
 
 [![A real session: talking and pointing at the example app; afterwards the agent's four changes and its pull request](media/makethisbigger-real-session.gif)](https://makethisbigger.com/assets/real-session.mp4)
 
