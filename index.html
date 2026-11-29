@@ -47,7 +47,7 @@
         <a class="btn primary" href="#install">Install</a>
         <a class="btn" href="https://github.com/simonharrer/makethisbigger">View on GitHub</a>
       </div>
-      <p class="facts">open source (MIT) · macOS · works with Claude Code</p>
+      <p class="facts">open source (MIT) · macOS · for Claude Code and other coding agents</p>
     </div>
   </div>
   <figure class="demo">
@@ -182,7 +182,7 @@
   <div class="install-text">
     <h2 id="install-h">Install</h2>
     <p>For macOS; tested on Apple Silicon. The terminal you start makethisbigger from needs <b>Screen Recording</b> and <b>Microphone</b> permission (System Settings, Privacy &amp; Security).</p>
-    <p>Then ask Claude Code to <span class="said">“start makethisbigger”</span> in the project you want to improve.</p>
+    <p>Built for and tested with Claude Code; other agents that read the Agent Skills format load the same skill. Then ask your agent to <span class="said">“start makethisbigger”</span> in the project you want to improve.</p>
     <p><a class="btn" href="https://github.com/simonharrer/makethisbigger#readme">Read the full README</a></p>
   </div>
   <div class="blocks">
@@ -194,11 +194,11 @@ curl -L -o ~/.local/share/whisper-models/ggml-large-v3-turbo.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin</code></pre>
     </figure>
     <figure class="cmd">
-      <figcaption>2. makethisbigger and its Claude Code skill</figcaption>
+      <figcaption>2. makethisbigger and the skill for your agent</figcaption>
 <pre><code>git clone https://github.com/simonharrer/makethisbigger.git
 ln -s "$PWD/makethisbigger/makethisbigger.py" ~/.local/bin/makethisbigger   # any directory on your PATH
-mkdir -p ~/.claude/skills/makethisbigger
-cp makethisbigger/claude-skill/SKILL.md ~/.claude/skills/makethisbigger/</code></pre>
+makethisbigger skill install   # Claude Code, and Codex, Gemini CLI, opencode, … via ~/.agents/skills
+makethisbigger skill           # check: installed and up to date?</code></pre>
     </figure>
   </div>
 </section>
