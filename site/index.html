@@ -34,7 +34,7 @@
 <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <!-- Visits are counted with Umami: no cookies, and only on the real domain. -->
-<script defer src="https://cloud.umami.is/script.js" data-website-id="f9e2ac70-46d7-4293-8c31-76a94aecc902" data-domains="makethisbigger.com,www.makethisbigger.com"></script>
+<script>/* skip the 1280x1200 crawler (CN/SG, one page view, invented utm tags) */window.umamiConfig=Object.assign(window.umamiConfig||{},{beforeSend:function(t,p){return p&&p.screen==="1280x1200"?false:p}});</script><script defer src="https://cloud.umami.is/script.js" data-website-id="f9e2ac70-46d7-4293-8c31-76a94aecc902" data-domains="makethisbigger.com,www.makethisbigger.com"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
