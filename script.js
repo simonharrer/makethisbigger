@@ -12,6 +12,7 @@
     b.type = "button";
     b.className = "copy";
     b.textContent = "Copy";
+    b.dataset.umamiEvent = "install-copy";
     b.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(code.textContent);
@@ -23,6 +24,10 @@
     });
     fig.append(b);
   }
+
+  // count the first play of the filmed session (the demo above plays by itself)
+  const real = document.getElementById("real");
+  if (real) real.addEventListener("play", () => window.umami && umami.track("video-play", { video: "real-session" }), { once: true });
 
   // no moving video unless asked for
   const video = document.getElementById("demo");
