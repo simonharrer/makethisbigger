@@ -1,40 +1,76 @@
-# screenfeed
+# makethisbigger
 
-Show Claude what you mean: talk while pointing at your screen with the mouse, and screenfeed turns it
-into batches Claude Code can act on.
+> [!WARNING]
+> **After a day with makethisbigger, it is hard to go back.** Describing a change in words, without being able
+> to point at it, suddenly feels very cumbersome.
 
-A small floating widget records the screen you pick, your microphone, and the mouse cursor. Every
-batch becomes a folder with a `timeline.md`:
+[![“Make this bigger.” Talk and point at your screen; your coding agent changes the code.](media/keyvisual.png)](https://makethisbigger.com)
 
-- **what you said**, transcribed locally with whisper.cpp (any language)
-- **where you pointed while you said it**: for each sentence, the moment the cursor rested or clicked,
-  as a zoomed crop and a full-screen frame with a red ring around the cursor
-- **clicks** in between (navigation context) and an **end state** frame
+**Show Claude what you mean.** Talk while pointing at your screen with the mouse, and makethisbigger turns it
+into batches your coding agent can act on. Watch the 47-second demo at
+[makethisbigger.com](https://makethisbigger.com).
 
-Claude Code watches for new batches, reads them, and changes the code of whatever you were showing.
+Built for and tested with Claude Code; the skill also loads in other agents that read the Agent Skills format
+(Codex, Gemini CLI, opencode, …).
 
-## Requirements
+## Install
 
-macOS (Apple Silicon tested), plus:
+```sh
+curl -fsSL https://makethisbigger.com/install.sh | sh
+```
+
+For macOS with [Homebrew](https://brew.sh) (tested on Apple Silicon). The [installer](install.sh):
+
+1. installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing
+2. downloads the speech model (about 1.6 GB, once)
+3. puts makethisbigger in `~/.local/share/makethisbigger` and links the command into `~/.local/bin`
+4. installs the skill for your coding agent
+
+Run it again to update. Then open your coding agent in the project you want to improve and say
+**"start makethisbigger"**. Press Record, talk and point, press Send.
+
+makethisbigger needs **Screen Recording** and **Microphone** permission for the app your agent runs in, for
+example the terminal (System Settings, Privacy & Security). The widget shows a banner while one is missing.
+
+<details>
+<summary>Install by hand</summary>
 
 ```sh
 brew install ffmpeg whisper-cpp uv
 mkdir -p ~/.local/share/whisper-models
 curl -L -o ~/.local/share/whisper-models/ggml-large-v3-turbo.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+
+git clone https://github.com/simonharrer/makethisbigger.git
+ln -s "$PWD/makethisbigger/makethisbigger.py" ~/.local/bin/makethisbigger   # any directory on your PATH
+makethisbigger skill install
 ```
 
-The terminal you start screenfeed from needs **Screen Recording** and **Microphone** permission
-(System Settings, Privacy & Security). Python dependencies (PyObjC, Pillow) are installed by `uv`
-on first run.
+Python dependencies (PyObjC, Pillow) are installed by `uv` on first run.
 
-## Install
+</details>
 
-```sh
-git clone https://github.com/simonharrer/screenfeed.git
-ln -s "$PWD/screenfeed/screenfeed.py" ~/.local/bin/screenfeed   # any directory on your PATH
-screenfeed launch
-```
+## How it works
+
+A small floating widget records the screen you pick, your microphone, and the mouse cursor. Every
+batch becomes a folder with a `timeline.md`:
+
+- **what you said**, transcribed locally with whisper.cpp (English and German by default; other languages
+  can be set)
+- **where you pointed while you said it**: for each sentence, the moment the cursor rested or clicked,
+  as a zoomed crop and a full-screen frame with a red ring around the cursor
+- **clicks** in between (navigation context) and an **end state** frame
+
+Your agent watches for new batches, reads them, and changes the code of whatever you were showing.
+
+## Three ways to work with it
+
+- **Review it together.** Go through your product in a call and improve it as you talk. Every improvement
+  becomes its own pull request (Deliver: *New PR per batch*).
+- **Build a feature together.** Discuss a new feature, decide on the go, and watch it take shape in a single
+  feature branch (Deliver: *Branch / PR*).
+- **Polish it on your own.** Browse through your product and fix the small details you never reported, because
+  describing them was too cumbersome.
 
 ## The widget
 
@@ -42,79 +78,96 @@ screenfeed launch
 |---|---|
 | **Record / Pause / Resume** | Start recording, pause (unsent content is kept), resume |
 | Timer | Recorded time not sent yet; frozen while paused (red = recording, orange = paused) |
-| **Send** | Cut the current batch and hand it to Claude |
-| **Discard** | Throw away what was recorded but not sent yet; it never reaches Claude |
+| **Send** | Cut the current batch and hand it to your agent |
+| **Discard** | Throw away what was recorded but not sent yet; it never reaches the agent |
 | Display picker | Which display is recorded, or "No screen" to disable recording; remembered across restarts |
-| Deliver picker | Where Claude puts each batch's changes: a new pull request per batch from main, commits on main, or one branch / pull request (asks for its name or #number) |
+| Deliver picker | Where the agent puts each batch's changes: a new pull request per batch from main, commits on main, one branch / pull request (asks for its name or #number), or no branch instructions (the batch says nothing about branches, commits or pull requests) |
 | Auto-send picker | Off, every 30 s, 1, 2 or 5 min (batches without speech are skipped) |
-| ✨ line | The latest status message from Claude, with how long ago it came ("1 min ago") |
-| Sent to Claude | The last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached Claude |
+| ✨ line | The latest status message from the agent, with how long ago it came ("1 min ago") |
+| Sent to your agent | The last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
+| Cursor button | A red ring follows the mouse cursor on screen, like the one in the frames, so that people watching your screen see where you point |
+| Eye button | Show or hide the note on the recorded screen ("Ready …", "● REC …"); the coloured frame stays |
+| Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
+| Name and link | The tool's name at the top; makethisbigger.com, build time and git commit at the bottom |
 | Power button | Quit (asks for a second click if there is unsent content) |
 
 While the app runs, the selected display shows a green frame with a **Ready** badge, so you always
 know which screen Rec will record. While recording, it turns into a pulsing red frame with a
 **● REC** badge, and other displays show **Not recorded**. The frames are click-through and kept
-out of the recording. The widget also shows the build time and git commit of the running version.
+out of the recording.
 
 ## CLI
 
 ```
-screenfeed launch                  start the widget in the background
-screenfeed start | stop            record / pause   (aliases: resume | pause)
-screenfeed send                    send the current batch
-screenfeed retry <n>               process a failed batch again from the raw video it kept
-screenfeed languages [en,de|auto]  show or set the spoken languages (default en,de)
-screenfeed deliver [pr|main|branch <name or #PR>]  where Claude puts each batch: a new PR per batch from main
-                                   (default), commits on main, or one branch / pull request; also in the widget
-screenfeed discard                 throw away unsent content
-screenfeed auto <seconds|off>      periodic sending
-screenfeed screens                 list displays (* = selected)
-screenfeed screen <n|name|none>    pick the recorded display (none = recording disabled)
-screenfeed say "<text>"            show a message in the widget (used by Claude)
-screenfeed status                  JSON state, including unsent time and history
-screenfeed watch                   one line per ready batch (for Claude Code's Monitor tool)
-screenfeed quit                    unsent content is sent as a recovered batch on next start
+makethisbigger launch                  start the widget in the background
+makethisbigger start | stop            record / pause   (aliases: resume | pause)
+makethisbigger send                    send the current batch
+makethisbigger retry <n>               process a failed batch again from the raw video it kept
+makethisbigger languages [en,de|auto]  show or set the spoken languages (default en,de)
+makethisbigger deliver [pr|main|branch <name or #PR>|none]  where the agent puts each batch: a new PR per batch from
+                                   main (default), commits on main, one branch / pull request, or none (no
+                                   branch instructions in the batch); also in the widget
+makethisbigger discard                 throw away unsent content
+makethisbigger auto <seconds|off>      periodic sending
+makethisbigger screens                 list displays (* = selected)
+makethisbigger screen <n|name|none>    pick the recorded display (none = recording disabled)
+makethisbigger note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
+makethisbigger ring [on|off|toggle]    show a red ring around the mouse cursor on screen
+makethisbigger workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
+makethisbigger say "<text>"            show a message in the widget (used by the agent)
+makethisbigger status                  JSON state, including unsent time and history
+makethisbigger watch [--once]          one line per ready batch, for the agent to follow; --once ends after the
+                                   next batch (for agents that cannot follow a running command)
+makethisbigger skill                   is the agent skill installed and current? (exit status 0 = yes)
+makethisbigger skill install [claude|agents|<folder>]  install or update the skill
+makethisbigger skill show              print the skill, for an agent without skill support
+makethisbigger quit                    unsent content is sent as a recovered batch on next start
 ```
 
 The widget is controlled through a local HTTP API on `127.0.0.1:47811` (no authentication, local
 processes only).
 
-## Use with Claude Code
+## Use with your coding agent
 
-Copy the skill and ask Claude to "start screenfeed" in the project you want to improve:
+Install the skill and ask your agent to "start makethisbigger" in the project you want to improve:
 
 ```sh
-mkdir -p ~/.claude/skills/screenfeed
-cp claude-skill/SKILL.md ~/.claude/skills/screenfeed/
+makethisbigger skill install   # Claude Code: ~/.claude/skills · Codex, Gemini CLI, opencode, …: ~/.agents/skills
+makethisbigger skill           # check: is it installed, and is it this version?
 ```
 
-Claude launches the widget, follows `screenfeed watch`, reads each `timeline.md` and its images,
-makes the changes, and reports back in the widget with `screenfeed say`.
+`skill install` updates every copy it finds, replaces the skill of the former name (screenfeed), and installs for
+the agents it finds on your machine; name a target (`claude`, `agents` or a skills folder) to choose. When a copy
+is missing or outdated, the widget shows a banner with an Update button, and `makethisbigger watch` says so.
+An agent without skill support can read `makethisbigger skill show` and follow it.
+
+The agent launches the widget, follows `makethisbigger watch`, reads each `timeline.md` and its images,
+makes the changes, and reports back in the widget with `makethisbigger say`.
 
 ## Configuration
 
 | Variable | Default |
 |---|---|
-| `SCREENFEED_LANG` | one fixed language, e.g. `de` (overrides `SCREENFEED_LANGUAGES`) |
-| `SCREENFEED_AUDIO` | system default input; a device name or `none` |
-| `SCREENFEED_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin` |
-| `SCREENFEED_FPS` | `5` |
-| `SCREENFEED_MAX_MOMENTS` | `24` frames per batch |
-| `SCREENFEED_KEEP_VIDEO` | unset; `1` keeps the raw video of each batch |
-| `SCREENFEED_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `screenfeed languages en,de` (or `auto`) |
-| `SCREENFEED_HOME` | `~/.screenfeed` |
-| `SCREENFEED_PORT` | `47811` |
+| `MAKETHISBIGGER_LANG` | one fixed language, e.g. `de` (overrides `MAKETHISBIGGER_LANGUAGES`) |
+| `MAKETHISBIGGER_AUDIO` | system default input; a device name or `none` |
+| `MAKETHISBIGGER_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin` |
+| `MAKETHISBIGGER_FPS` | `5` |
+| `MAKETHISBIGGER_MAX_MOMENTS` | `24` frames per batch |
+| `MAKETHISBIGGER_KEEP_VIDEO` | unset; `1` keeps the raw video of each batch |
+| `MAKETHISBIGGER_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `makethisbigger languages en,de` (or `auto`) |
+| `MAKETHISBIGGER_HOME` | `~/.makethisbigger` |
+| `MAKETHISBIGGER_PORT` | `47811` |
 
-## Screenfeed stays out of the picture
+## makethisbigger stays out of the picture
 
-The screen is recorded with ScreenCaptureKit through a small Swift helper (`sfcapture.swift`, built with
-`xcrun swiftc` into `~/.screenfeed/bin` on first start, about 25 s). It leaves screenfeed's own widget,
+The screen is recorded with ScreenCaptureKit through a small Swift helper (`mtbcapture.swift`, built with
+`xcrun swiftc` into `~/.makethisbigger/bin` on first start, about 25 s). It leaves makethisbigger's own widget,
 recording frame and badges out of the video, and draws the cursor. ffmpeg adds the microphone and cuts the
-chunks. If the helper cannot be built or cannot capture, screenfeed falls back to ffmpeg's AVFoundation
-capture, which records whatever is on screen; `screenfeed status` shows `capture` and `capture_problem`.
-`SCREENFEED_CAPTURE=avfoundation` forces the fallback.
+chunks. If the helper cannot be built or cannot capture, makethisbigger falls back to ffmpeg's AVFoundation
+capture, which records whatever is on screen; `makethisbigger status` shows `capture` and `capture_problem`.
+`MAKETHISBIGGER_CAPTURE=avfoundation` forces the fallback.
 
-When Screen Recording or Microphone permission is missing for the app screenfeed runs in (for example
+When Screen Recording or Microphone permission is missing for the app makethisbigger runs in (for example
 the terminal), or the capture falls back, the widget shows a banner with a button that opens the right
 Settings page. Needs Xcode or the Command Line Tools.
 
@@ -123,14 +176,14 @@ Settings page. Needs Xcode or the Command Line Tools.
 The recorder is built so that a batch cannot get lost:
 
 - **One recorder per recording session.** It runs from Rec until Pause (or a screen switch) and writes
-  2-second chunks to `~/.screenfeed/raw`. **Send only cuts by time**: it never stops or starts the
+  2-second chunks to `~/.makethisbigger/raw`. **Send only cuts by time**: it never stops or starts the
   recorder, so a recorder that hangs on stop or fails to start cannot take a batch with it. Only one
   recorder runs at a time.
 - **Watchdog.** A recorder that exits or captures no frame for 8 s (ffmpeg's own frame counter) is stopped (q, then SIGTERM, then
   SIGKILL) and replaced. The batch notes the gap ("Recording gaps … anything said then is missing").
-  After 3 failures in a row recording stops and Claude gets an error event.
+  After 3 failures in a row recording stops and the agent gets an error event.
 - **Chunks stay until their batch is processed.** If processing fails, the batch folder keeps its raw
-  video and `job.json`, and Claude gets an error with the hint `screenfeed retry <n>`.
+  video and `job.json`, and the agent gets an error with the hint `makethisbigger retry <n>`.
 - **Crash and quit recovery.** Chunks that never made it into a processed batch are sent as a
   recovered batch on the next start (without cursor data, so without pointing frames).
 
@@ -143,17 +196,23 @@ The only content that can be lost is the chunk being written when a recorder has
 
 ## Troubleshooting
 
-Every action is logged to `~/.screenfeed/screenfeed.log` (rotated to `.log.1` at 5 MB): widget
+Every action is logged to `~/.makethisbigger/makethisbigger.log` (rotated to `.log.1` at 5 MB): widget
 clicks, CLI calls, each recorder (ffmpeg) start and stop with its pid, exit code and file size, sends,
 batch processing, and uncaught errors with tracebacks. When a batch does not arrive, look there first.
-`~/.screenfeed/app.log` has the app's raw stdout and stderr.
+`~/.makethisbigger/app.log` has the app's raw stdout and stderr.
 
 ## Privacy
 
 Everything runs locally; transcription uses a local whisper model. Raw video is deleted after each
-batch is processed, but batch folders in `~/.screenfeed/batches` (frames and transcripts) stay until
-you delete them, and they contain whatever was on screen. Whatever Claude reads from a batch is sent
-to Claude like any other file it reads.
+batch is processed, but batch folders in `~/.makethisbigger/batches` (frames and transcripts) stay until
+you delete them, and they contain whatever was on screen. Whatever your agent reads from a batch is sent
+to its model provider like any other file it reads.
+
+## Upgrading from screenfeed
+
+The tool was called *screenfeed* until November 2026. The command, the `MAKETHISBIGGER_*` variables and the
+skill were renamed. `~/.screenfeed` is taken over as `~/.makethisbigger` on the first start (a link stays
+behind), and `makethisbigger skill install` replaces the old skill.
 
 ## License
 

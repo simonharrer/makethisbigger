@@ -8,41 +8,51 @@
 #   "pillow",
 # ]
 # ///
-"""screenfeed: record screen + voice + mouse cursor, cut it into batches, hand them to Claude.
+"""makethisbigger: record screen + voice + mouse cursor, cut it into batches, hand them to your coding agent.
+https://makethisbigger.com
 
 A floating widget (Rec / Send / Auto) sits on the screen being recorded. Every batch becomes a
 folder with timeline.md: what you said (whisper), where the cursor pointed while you said it
 (full frame with a red ring + zoomed crop), clicks, and the end state.
 
 Commands:
-  screenfeed app              run widget + recorder in the foreground
-  screenfeed launch           start the app in the background (no-op if running)
-  screenfeed start|stop|toggle  recording on/off (stop = pause; unsent content is kept)
-  screenfeed pause|resume     aliases for stop|start
-  screenfeed discard          throw away everything recorded but not sent
-  screenfeed screens          list displays (* = selected)
-  screenfeed screen <n|name>  record that display (switches immediately when recording)
-  screenfeed screen none      no screen: recording disabled (pauses a running recording)
-  screenfeed send             cut the current batch and send it
-  screenfeed retry <n>        process a failed batch again from the raw video it kept
-  screenfeed deliver [pr | main | branch <name or #PR>]   where Claude puts each batch's changes: a new
-                              pull request per batch from main (default), commits on main, or one branch/PR
-  screenfeed workdir [path]   show or set the repository whose pull requests and branches the Deliver picker
+  makethisbigger app              run widget + recorder in the foreground
+  makethisbigger launch           start the app in the background (no-op if running)
+  makethisbigger start|stop|toggle  recording on/off (stop = pause; unsent content is kept)
+  makethisbigger pause|resume     aliases for stop|start
+  makethisbigger discard          throw away everything recorded but not sent
+  makethisbigger screens          list displays (* = selected)
+  makethisbigger screen <n|name>  record that display (switches immediately when recording)
+  makethisbigger screen none      no screen: recording disabled (pauses a running recording)
+  makethisbigger send             cut the current batch and send it
+  makethisbigger retry <n>        process a failed batch again from the raw video it kept
+  makethisbigger deliver [pr | main | branch <name or #PR> | none]   where Claude puts each batch's changes: a
+                              new pull request per batch from main (default), commits on main, one branch/PR,
+                              or none: the batch says nothing about branches, commits or pull requests
+  makethisbigger workdir [path]   show or set the repository whose pull requests and branches the Deliver picker
                               suggests (launch and watch remember the git repository they run in)
-  screenfeed note [on|off|toggle]  show or hide the note on the recorded screen (the frame stays)
-  screenfeed languages [x,y|auto]  show or set the spoken languages (default en,de); others are re-read
+  makethisbigger note [on|off|toggle]  show or hide the note on the recorded screen (the frame stays)
+  makethisbigger ring [on|off|toggle]  show a red ring around the mouse cursor on screen, like the one in the
+                              frames, so that people watching your screen see where you point
+  makethisbigger languages [x,y|auto]  show or set the spoken languages (default en,de); others are re-read
                               in the last allowed one (whisper invents foreign text on silence)
-  screenfeed auto <sec|off>   send automatically every <sec> seconds
-  screenfeed say <text>       show a message from Claude in the widget
-  screenfeed status           JSON status
-  screenfeed watch            print one line per ready batch (for Claude's Monitor tool)
-  screenfeed quit             stop the app (unsent content is sent as a recovered batch on next start)
+  makethisbigger auto <sec|off>   send automatically every <sec> seconds
+  makethisbigger say <text>       show a message from the agent in the widget
+  makethisbigger status           JSON status
+  makethisbigger watch [--once]   print one line per ready batch, for the agent to follow; --once ends after
+                              the next batch or error (for agents that cannot follow a running command)
+  makethisbigger skill            is the agent skill installed, and is it this version? (exit status 0 = yes)
+  makethisbigger skill install [claude | agents | <skills folder>]   install or update it: for Claude Code
+                              (~/.claude/skills), for Codex, Gemini CLI, opencode and others (~/.agents/skills);
+                              without a target, wherever it is installed and for every agent found
+  makethisbigger skill show       print the skill (for an agent without skill support: read and follow it)
+  makethisbigger quit             stop the app (unsent content is sent as a recovered batch on next start)
 
 No batch is lost: one recorder runs per recording session and writes 2-second chunks; Send only cuts
-by time. Chunks stay in ~/.screenfeed/raw until their batch is processed; a failed batch keeps its
+by time. Chunks stay in ~/.makethisbigger/raw until their batch is processed; a failed batch keeps its
 raw video for `retry`; content left by a crash or quit becomes a recovered batch on the next start.
 A watchdog restarts a recorder that dies or stalls and the gap is noted in the batch.
-Every action is logged to ~/.screenfeed/screenfeed.log.
+Every action is logged to ~/.makethisbigger/makethisbigger.log.
 """
 from __future__ import annotations
 
@@ -64,20 +74,29 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-HOME = Path(os.environ.get("SCREENFEED_HOME", Path.home() / ".screenfeed"))
-PORT = int(os.environ.get("SCREENFEED_PORT", "47811"))
+HOME = Path(os.environ.get("MAKETHISBIGGER_HOME", Path.home() / ".makethisbigger"))
+# The tool was called screenfeed until November 2026: take over its data folder once. The link left behind
+# keeps the image paths in earlier batches valid.
+OLD_HOME = Path.home() / ".screenfeed"
+if "MAKETHISBIGGER_HOME" not in os.environ and not HOME.exists() and OLD_HOME.is_dir() and not OLD_HOME.is_symlink():
+    try:
+        OLD_HOME.rename(HOME)
+        OLD_HOME.symlink_to(HOME)
+    except OSError:
+        pass
+PORT = int(os.environ.get("MAKETHISBIGGER_PORT", "47811"))
 MODEL = os.environ.get(
-    "SCREENFEED_WHISPER_MODEL",
+    "MAKETHISBIGGER_WHISPER_MODEL",
     str(Path.home() / ".local/share/whisper-models/ggml-large-v3-turbo.bin"),
 )
-LANG = os.environ.get("SCREENFEED_LANG", "auto")  # one fixed language; overrides the default list below
-DEFAULT_LANGUAGES = os.environ.get("SCREENFEED_LANGUAGES", "en,de")
-AUDIO = os.environ.get("SCREENFEED_AUDIO", "")  # device name, "none", or "" = system default input
-FPS = int(os.environ.get("SCREENFEED_FPS", "5"))
-KEEP_VIDEO = os.environ.get("SCREENFEED_KEEP_VIDEO") == "1"
-MAX_MOMENTS = int(os.environ.get("SCREENFEED_MAX_MOMENTS", "24"))
+LANG = os.environ.get("MAKETHISBIGGER_LANG", "auto")  # one fixed language; overrides the default list below
+DEFAULT_LANGUAGES = os.environ.get("MAKETHISBIGGER_LANGUAGES", "en,de")
+AUDIO = os.environ.get("MAKETHISBIGGER_AUDIO", "")  # device name, "none", or "" = system default input
+FPS = int(os.environ.get("MAKETHISBIGGER_FPS", "5"))
+KEEP_VIDEO = os.environ.get("MAKETHISBIGGER_KEEP_VIDEO") == "1"
+MAX_MOMENTS = int(os.environ.get("MAKETHISBIGGER_MAX_MOMENTS", "24"))
 # The watch ends after this many seconds with no screen picked and nothing unsent (see cmd_watch).
-WATCH_IDLE_EXIT = int(os.environ.get("SCREENFEED_WATCH_IDLE_EXIT", "600"))
+WATCH_IDLE_EXIT = int(os.environ.get("MAKETHISBIGGER_WATCH_IDLE_EXIT", "600"))
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 
 
@@ -111,11 +130,11 @@ READY = HOME / "ready.jsonl"
 BATCHES = HOME / "batches"
 RAW = HOME / "raw"
 CONSUMED = RAW / "consumed_until"
-# Screen capture: "sck" (ScreenCaptureKit through the sfcapture helper, which leaves screenfeed's own widget,
+# Screen capture: "sck" (ScreenCaptureKit through the mtbcapture helper, which leaves makethisbigger's own widget,
 # frame and badges out of the picture) or "avfoundation" (ffmpeg alone; records whatever is on screen).
-CAPTURE = os.environ.get("SCREENFEED_CAPTURE", "sck")
-SCK_SOURCE = Path(os.path.realpath(__file__)).parent / "sfcapture.swift"
-SCK_BINARY = HOME / "bin" / "sfcapture"
+CAPTURE = os.environ.get("MAKETHISBIGGER_CAPTURE", "sck")
+SCK_SOURCE = Path(os.path.realpath(__file__)).parent / "mtbcapture.swift"
+SCK_BINARY = HOME / "bin" / "mtbcapture"
 SCK = {"ready": False, "failed": None}  # failed: why the helper cannot be used (then: avfoundation)
 MAX_CAPTURE_WIDTH = 3840
 
@@ -148,10 +167,10 @@ def emit(event: dict) -> None:
 
 
 # --------------------------------------------------------------------------------------------
-# Debug log: one line per action in ~/.screenfeed/screenfeed.log (rotated to .log.1 at 5 MB)
+# Debug log: one line per action in ~/.makethisbigger/makethisbigger.log (rotated to .log.1 at 5 MB)
 # --------------------------------------------------------------------------------------------
 
-LOG = HOME / "screenfeed.log"
+LOG = HOME / "makethisbigger.log"
 LOG_MAX = 5 * 1024 * 1024
 _log_lock = threading.Lock()
 
@@ -244,7 +263,7 @@ def write_consumed(t: float) -> None:
 
 
 def ensure_sck() -> None:
-    """Build the sfcapture helper when it is missing or older than its source (about 25 s, once)."""
+    """Build the mtbcapture helper when it is missing or older than its source (about 25 s, once)."""
     if CAPTURE != "sck":
         return
     try:
@@ -252,16 +271,16 @@ def ensure_sck() -> None:
             raise RuntimeError(f"{SCK_SOURCE} missing")
         if not SCK_BINARY.exists() or SCK_BINARY.stat().st_mtime < SCK_SOURCE.stat().st_mtime:
             SCK_BINARY.parent.mkdir(parents=True, exist_ok=True)
-            log("sfcapture build", source=str(SCK_SOURCE))
+            log("mtbcapture build", source=str(SCK_SOURCE))
             r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", str(SCK_SOURCE), "-o", str(SCK_BINARY)],
                                capture_output=True, text=True, timeout=600)
             if r.returncode != 0:
                 raise RuntimeError(f"swiftc failed: {(r.stderr or r.stdout)[-300:]}")
         SCK["ready"] = True
-        log("sfcapture ready", binary=str(SCK_BINARY))
+        log("mtbcapture ready", binary=str(SCK_BINARY))
     except Exception as e:  # noqa: BLE001
         SCK["failed"] = str(e)
-        log_exc("sfcapture unavailable, recording with avfoundation (screenfeed itself shows in the video)", e)
+        log_exc("mtbcapture unavailable, recording with avfoundation (makethisbigger itself shows in the video)", e)
 
 
 SETTINGS_PANES = {
@@ -271,15 +290,15 @@ SETTINGS_PANES = {
 
 
 def permission_problems() -> list[dict]:
-    """What keeps screenfeed from recording properly, for the widget's banner: missing Screen Recording or
-    Microphone permission (granted to the app screenfeed was started from, e.g. the terminal), or a
+    """What keeps makethisbigger from recording properly, for the widget's banner: missing Screen Recording or
+    Microphone permission (granted to the app makethisbigger was started from, e.g. the terminal), or a
     ScreenCaptureKit helper that cannot capture."""
     problems = []
     try:
         import Quartz
 
         if not Quartz.CGPreflightScreenCaptureAccess():
-            problems.append({"kind": "screen", "text": "Allow Screen Recording for the app screenfeed runs in"})
+            problems.append({"kind": "screen", "text": "Allow Screen Recording for the app makethisbigger runs in"})
     except Exception as e:  # noqa: BLE001
         log("permission check failed", what="screen", error=repr(e))
     if default_audio_device() != "none":
@@ -288,11 +307,18 @@ def permission_problems() -> list[dict]:
 
             # 3 = authorized; 0 = not asked yet (the first recording asks), 1/2 = restricted/denied
             if AV.AVCaptureDevice.authorizationStatusForMediaType_(AV.AVMediaTypeAudio) in (1, 2):
-                problems.append({"kind": "microphone", "text": "Allow the Microphone for the app screenfeed runs in"})
+                problems.append({"kind": "microphone", "text": "Allow the Microphone for the app makethisbigger runs in"})
         except Exception as e:  # noqa: BLE001
             log("permission check failed", what="microphone", error=repr(e))
     if SCK["failed"] and not problems:
-        problems.append({"kind": "screen", "text": "Screen capture falls back: screenfeed shows in the video"})
+        problems.append({"kind": "screen", "text": "Screen capture falls back: makethisbigger shows in the video"})
+    if not problems:
+        try:
+            skill = skill_problem()
+        except OSError:
+            skill = None
+        if skill:
+            problems.append({"kind": "skill", "text": skill})
     return problems
 
 
@@ -327,7 +353,7 @@ class Recorder:
         self.screen = screen
         self.audio = audio
         self.proc: subprocess.Popen | None = None
-        self.helper: subprocess.Popen | None = None  # sfcapture, when capturing with ScreenCaptureKit
+        self.helper: subprocess.Popen | None = None  # mtbcapture, when capturing with ScreenCaptureKit
         self.capture = "avfoundation"
         self.started_at = now()
         self.stopped_at: float | None = None
@@ -381,7 +407,7 @@ class Recorder:
             screen=f"{self.screen['index']}:{self.screen.get('label', '')}", audio=self.audio)
 
     def start_sck(self) -> None:
-        """ScreenCaptureKit: sfcapture writes raw frames into a FIFO that ffmpeg reads, without screenfeed's
+        """ScreenCaptureKit: mtbcapture writes raw frames into a FIFO that ffmpeg reads, without makethisbigger's
         own windows; ffmpeg adds the microphone and cuts the chunks as before."""
         self.capture = "sck"
         width, height = capture_size(self.screen)
@@ -414,7 +440,7 @@ class Recorder:
         self.helper = subprocess.Popen(
             [str(SCK_BINARY), "--display", str(self.screen["id"]), "--width", str(width), "--height", str(height),
              "--fps", str(FPS), "--exclude-pid", str(os.getpid()), "--out", str(fifo)],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(self.dir / "sfcapture.log").open("w"))
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(self.dir / "mtbcapture.log").open("w"))
         log("recorder start", rec=self.name, pid=self.proc.pid, helper=self.helper.pid, capture="sck",
             size=f"{width}x{height}", screen=f"{self.screen['id']}:{self.screen.get('label', '')}", audio=self.audio)
 
@@ -422,14 +448,14 @@ class Recorder:
         if self.helper is not None and self.helper.poll() is not None:
             if self.helper.returncode != 0 and not SCK["failed"]:
                 # cannot capture (e.g. no permission): every later recorder falls back to avfoundation
-                SCK["failed"] = self.helper_tail() or f"sfcapture exited with {self.helper.returncode}"
-                log("sfcapture failed, falling back to avfoundation", rec=self.name, error=SCK["failed"])
+                SCK["failed"] = self.helper_tail() or f"mtbcapture exited with {self.helper.returncode}"
+                log("mtbcapture failed, falling back to avfoundation", rec=self.name, error=SCK["failed"])
             return False
         return bool(self.proc and self.proc.poll() is None)
 
     def helper_tail(self) -> str:
         try:
-            return " | ".join((self.dir / "sfcapture.log").read_text(errors="replace").strip().splitlines()[-2:])
+            return " | ".join((self.dir / "mtbcapture.log").read_text(errors="replace").strip().splitlines()[-2:])
         except OSError:
             return ""
 
@@ -970,14 +996,14 @@ class Controller:
                         self.status = f"Batch {job['no']}: nothing said, skipped"
                     else:
                         shots = f"{result['moments']} screenshot{'' if result['moments'] == 1 else 's'}"
-                        job["entry"]["state"] = f"→ Claude · {shots}"
-                        self.status = f"Batch {job['no']} → Claude ({shots})"
+                        job["entry"]["state"] = f"→ agent · {shots}"
+                        self.status = f"Batch {job['no']} → agent ({shots})"
                 if not job.get("retry"):
                     self._consume(job["t1"])
             except Exception as e:  # noqa: BLE001
                 log_exc("batch processing failed", e, batch=job["no"])
                 kept = keep_raw(job, d)
-                hint = f"; raw video kept, retry with: screenfeed retry {job['no']}" if kept else ""
+                hint = f"; raw video kept, retry with: makethisbigger retry {job['no']}" if kept else ""
                 emit({"batch": job["no"], "error": f"{type(e).__name__}: {e}{hint}", "t": now()})
                 job["entry"]["state"] = "failed"
                 self.status = f"Batch {job['no']} failed: {e}"[:140]
@@ -1016,10 +1042,12 @@ class Controller:
             "deliver_label": deliver_label(deliver_mode()),
             "workdir": config_value("workdir"),
             "overlay_note": overlay_note_shown(),
+            "cursor_ring": cursor_ring_shown(),
             "capture": (self.rec.capture if self.rec else
                         ("sck" if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] else "avfoundation")),
             "capture_problem": SCK["failed"],
             "permission_problems": [p["text"] for p in self.permission_problems],
+            "skill": {s["target"]: s["state"] for s in skill_status()},
             "history": [dict(h, sent_at=time.strftime("%H:%M:%S", time.localtime(h["sent_at"])),
                              sent_ago=fmt_ago(h["sent_at"]))
                         for h in self.history],
@@ -1035,7 +1063,7 @@ class Controller:
 
 
 def save_job(job: dict, d: Path) -> None:
-    """What a batch is made of, so that it can be processed again (screenfeed retry)."""
+    """What a batch is made of, so that it can be processed again (makethisbigger retry)."""
     keep = {k: job[k] for k in ("no", "t0", "t1", "samples", "apps", "manual", "recovered", "parts", "deliver") if k in job}
     (d / "job.json").write_text(json.dumps(keep, ensure_ascii=False))
 
@@ -1130,8 +1158,8 @@ _last_language: str | None = None  # the language of the last transcript, the fa
 
 
 def languages() -> list[str]:
-    """The languages whisper may pick from; empty means any. `screenfeed languages` sets them (config.json,
-    read on every batch), else SCREENFEED_LANG or SCREENFEED_LANGUAGES."""
+    """The languages whisper may pick from; empty means any. `makethisbigger languages` sets them (config.json,
+    read on every batch), else MAKETHISBIGGER_LANG or MAKETHISBIGGER_LANGUAGES."""
     try:
         value = json.loads(CONFIG.read_text()).get("languages")
     except (OSError, ValueError):
@@ -1142,26 +1170,29 @@ def languages() -> list[str]:
     return [] if value in ("", "auto", "any") else [x.strip() for x in value.split(",") if x.strip()]
 
 
-DELIVER_MODES = ("pr", "main", "branch")
+DELIVER_MODES = ("pr", "main", "branch", "none")
 
 
 def deliver_mode() -> dict:
     """Where Claude puts the changes of a batch: {"mode": "pr"} (default: a new branch and pull request from
-    the default branch per batch), {"mode": "main"} (commit to the default branch and push) or
-    {"mode": "branch", "target": "<branch or #PR>"} (every batch onto that branch and its pull request).
-    Set with `screenfeed deliver` or the widget's Deliver picker; stored as "pr", "main" or "branch:<target>"."""
+    the default branch per batch), {"mode": "main"} (commit to the default branch and push),
+    {"mode": "branch", "target": "<branch or #PR>"} (every batch onto that branch and its pull request) or
+    {"mode": "none"} (no instructions: the batch says nothing about branches, commits or pull requests).
+    Set with `makethisbigger deliver` or the widget's Deliver picker; stored as "pr", "main", "none" or
+    "branch:<target>"."""
     try:
         value = str(json.loads(CONFIG.read_text()).get("deliver") or "")
     except (OSError, ValueError):
         value = ""
-    value = value or os.environ.get("SCREENFEED_DELIVER", "pr")
+    value = value or os.environ.get("MAKETHISBIGGER_DELIVER", "pr")
     if value.startswith("branch:") and value[len("branch:"):].strip():
         return {"mode": "branch", "target": value[len("branch:"):].strip()}
-    return {"mode": value if value in ("pr", "main") else "pr"}
+    return {"mode": value if value in ("pr", "main", "none") else "pr"}
 
 
 def deliver_label(d: dict) -> str:
-    return {"pr": "New PR per batch", "main": "Commit to main"}.get(d["mode"]) or f"Branch / PR: {d.get('target')}"
+    return ({"pr": "New PR per batch", "main": "Commit to main", "none": "No branch instructions"}.get(d["mode"])
+            or f"Branch / PR: {d.get('target')}")
 
 
 def config_value(key: str, default=None):
@@ -1171,14 +1202,20 @@ def config_value(key: str, default=None):
         return default
 
 
+def cursor_ring_shown() -> bool:
+    """Whether a red ring follows the mouse cursor on screen. Toggled with the cursor button in the widget or
+    `makethisbigger ring on|off`."""
+    return bool(config_value("cursor_ring", False))
+
+
 def overlay_note_shown() -> bool:
     """Whether the recorded display shows its note ("Ready …", "● REC …", "Not recorded" on the others).
-    The coloured frame stays either way. Toggled with the eye in the widget or `screenfeed note on|off`."""
+    The coloured frame stays either way. Toggled with the eye in the widget or `makethisbigger note on|off`."""
     return bool(config_value("overlay_note", True))
 
 
 def remember_workdir() -> None:
-    """Remember the git repository Claude runs screenfeed from, for the Deliver picker's suggestions."""
+    """Remember the git repository Claude runs makethisbigger from, for the Deliver picker's suggestions."""
     try:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                              timeout=5).stdout.strip()
@@ -1508,7 +1545,7 @@ def process_batch(job: dict, d: Path) -> dict:
         return lines
 
     out = [
-        f"# Screenfeed batch {no}",
+        f"# makethisbigger batch {no}",
         "",
         f"- Recorded {time.strftime('%H:%M:%S', time.localtime(t0))} to "
         f"{time.strftime('%H:%M:%S', time.localtime(t1))} ({int(rec_s)} s recorded"
@@ -1525,9 +1562,10 @@ def process_batch(job: dict, d: Path) -> dict:
         out.append("- Recording gaps (the recorder failed and was restarted; anything said then is missing): "
                    + ", ".join(f"{fmt_dur(a - t0)}–{fmt_dur(b - t0)}" for a, b in gaps))
     deliver = job.get("deliver") or deliver_mode()
-    out.append(f"- Deliver: {deliver_label(deliver)} (the mode when this batch was sent; `deliver` in the event)")
+    if deliver["mode"] != "none":  # "none": the batch carries no word about branches, commits or pull requests
+        out.append(f"- Deliver: {deliver_label(deliver)} (the mode when this batch was sent; `deliver` in the event)")
     if job.get("recovered"):
-        out.append("- Recovered: recorded in an earlier screenfeed run that ended before this was sent "
+        out.append("- Recovered: recorded in an earlier makethisbigger run that ended before this was sent "
                    "(crash or quit). Cursor data was not kept, so there are no pointing frames.")
     out += ["", "## Timeline", ""]
     by_speech: dict[int, list] = {}
@@ -1559,7 +1597,9 @@ def process_batch(job: dict, d: Path) -> dict:
 
     preview = " ".join(s[2] for s in speech)
     event = {"batch": no, "dir": str(d), "timeline": str(timeline), "seconds": int(rec_s),
-             "moments": len(rendered), "speech": preview[:200], "gaps": len(gaps), "deliver": deliver, "t": now()}
+             "moments": len(rendered), "speech": preview[:200], "gaps": len(gaps), "t": now()}
+    if deliver["mode"] != "none":
+        event["deliver"] = deliver
     emit(event)
     return event
 
@@ -1579,7 +1619,7 @@ def run_app() -> None:
     threading.excepthook = _log_uncaught
     leftovers = sorted(p.name for p in RAW.glob("*")) if RAW.exists() else []
     log("app starting", pid=os.getpid(), leftover_raw=",".join(leftovers) or "none")
-    threading.Thread(target=ensure_sck, daemon=True, name="sfcapture-build").start()
+    threading.Thread(target=ensure_sck, daemon=True, name="mtbcapture-build").start()
     ctl = Controller()  # recovers what an earlier run left in RAW; never wipe it here
 
     def screen_info(s) -> dict:
@@ -1675,6 +1715,41 @@ def run_app() -> None:
         w.orderFrontRegardless()
         return w
 
+    RING_BOX = 56.0
+
+    def make_cursor_ring():
+        """A small click-through window with the red ring; the widget moves it along with the mouse cursor.
+        Unlike the frames and badges it is not hidden from other apps, so a shared screen shows where you point.
+        makethisbigger's own recording leaves the app's windows out and draws its ring into the frames itself."""
+        w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            K.NSMakeRect(0, 0, RING_BOX, RING_BOX), K.NSWindowStyleMaskBorderless, K.NSBackingStoreBuffered, False)
+        w.setReleasedWhenClosed_(False)
+        w.setOpaque_(False)
+        w.setBackgroundColor_(K.NSColor.clearColor())
+        w.setHasShadow_(False)
+        w.setIgnoresMouseEvents_(True)
+        w.setAnimationBehavior_(K.NSWindowAnimationBehaviorNone)
+        w.setLevel_(K.NSScreenSaverWindowLevel)
+        w.setCollectionBehavior_(K.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                 | K.NSWindowCollectionBehaviorStationary
+                                 | K.NSWindowCollectionBehaviorFullScreenAuxiliary
+                                 | K.NSWindowCollectionBehaviorIgnoresCycle)
+
+        def draw(rect):
+            c, r = RING_BOX / 2, 21.0
+            circle = K.NSBezierPath.bezierPathWithOvalInRect_(K.NSMakeRect(c - r, c - r, 2 * r, 2 * r))
+            for color, width in ((K.NSColor.whiteColor(), 6.5),
+                                 (K.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.118, 0.118, 1.0), 3.5)):
+                color.set()
+                circle.setLineWidth_(width)
+                circle.stroke()
+            return True
+
+        view = K.NSImageView.alloc().initWithFrame_(K.NSMakeRect(0, 0, RING_BOX, RING_BOX))
+        view.setImage_(K.NSImage.imageWithSize_flipped_drawingHandler_(K.NSMakeSize(RING_BOX, RING_BOX), False, draw))
+        w.setContentView_(view)
+        return w
+
     def sync_overlays(widget_panel):
         flashing = now() < ctl.flash_until
         if ctl.recording and ctl.rec:
@@ -1704,15 +1779,15 @@ def run_app() -> None:
                                 if others or fr(s) == tuple(target["frame"])]
             widget_panel.orderFrontRegardless()
 
-    class ScreenfeedPanel(K.NSPanel):
+    class MakeThisBiggerPanel(K.NSPanel):
         def canBecomeKeyWindow(self):
             return True
 
-    class ScreenfeedDragView(K.NSVisualEffectView):
+    class MakeThisBiggerDragView(K.NSVisualEffectView):
         def mouseDown_(self, ev):
             self.window().performWindowDragWithEvent_(ev)
 
-    class ScreenfeedButton(K.NSButton):
+    class MakeThisBiggerButton(K.NSButton):
         def acceptsFirstMouse_(self, ev):
             return True
 
@@ -1726,13 +1801,48 @@ def run_app() -> None:
                 K.NSImageSymbolConfiguration.configurationWithPaletteColors_([color]))
         return img.imageWithSymbolConfiguration_(cfg)
 
+    def logo_image(size: float, tile: bool = False):
+        """makethisbigger's mark: the red ring it draws around the cursor, with the cursor in its centre.
+        tile=True puts it on a dark rounded square (the application icon). Same shapes as
+        media/icons/favicon.svg and icon.svg, in a 64-unit square."""
+        cx, cy, r, ring, halo, k, edge = (32, 31, 17, 5.6, 1.8, 1.0, 1.9) if tile else (32, 30, 21, 6.4, 2.0, 1.22, 2.6)
+
+        def draw(rect):
+            t = K.NSAffineTransform.transform()
+            t.scaleBy_(size / 64.0)
+            t.concat()
+            if tile:
+                K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.082, 0.078, 0.075, 1.0).set()
+                K.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                    K.NSMakeRect(0, 0, 64, 64), 14.5, 14.5).fill()
+            circle = K.NSBezierPath.bezierPathWithOvalInRect_(K.NSMakeRect(cx - r, cy - r, 2 * r, 2 * r))
+            for color, width in ((K.NSColor.whiteColor(), ring + 2 * halo),
+                                 (K.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.118, 0.118, 1.0), ring)):
+                color.set()
+                circle.setLineWidth_(width)
+                circle.stroke()
+            arrow = K.NSBezierPath.bezierPath()  # the pointer, its tip in the centre of the ring
+            arrow.moveToPoint_((cx, cy))
+            for x, y in ((0, 19.6), (4.7, 15.4), (7.7, 22.8), (10.8, 21.5), (7.8, 14.3), (14.2, 14.3)):
+                arrow.lineToPoint_((cx + x * k, cy + y * k))
+            arrow.closePath()
+            arrow.setLineJoinStyle_(K.NSLineJoinStyleRound)
+            arrow.setLineWidth_(edge)
+            K.NSColor.colorWithWhite_alpha_(0.07, 1.0).set()
+            arrow.fill()
+            K.NSColor.whiteColor().set()
+            arrow.stroke()
+            return True
+
+        return K.NSImage.imageWithSize_flipped_drawingHandler_(K.NSMakeSize(size, size), True, draw)
+
     def style_button(b, title, sym, bg, fg, enabled):
         """Colour a self-drawn button; only touches it when its state changes."""
         key = (title, sym, enabled)
-        if getattr(b, "sf_key", None) == key:
+        if getattr(b, "mtb_key", None) == key:
             return
-        b.sf_key = key
-        b.sf_enabled = enabled  # not setEnabled_: AppKit would fade the icon a second time
+        b.mtb_key = key
+        b.mtb_enabled = enabled  # not setEnabled_: AppKit would fade the icon a second time
         b.layer().setBackgroundColor_(bg.CGColor())
         para = K.NSMutableParagraphStyle.alloc().init()
         para.setAlignment_(K.NSTextAlignmentCenter)
@@ -1745,13 +1855,13 @@ def run_app() -> None:
     AUTO_TITLES = {0: "Auto-send off", 30: "Every 30 s", 60: "Every minute", 120: "Every 2 min",
                    300: "Every 5 min"}
 
-    class ScreenfeedUI(K.NSObject):
+    class MakeThisBiggerUI(K.NSObject):
         def build(self):
             W, H = 340, 314
             self.W, self.H = W, H
             vf = K.NSScreen.mainScreen().visibleFrame()
             rect = K.NSMakeRect(vf.origin.x + vf.size.width - W - 24, vf.origin.y + 24, W, H)
-            p = ScreenfeedPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            p = MakeThisBiggerPanel.alloc().initWithContentRect_styleMask_backing_defer_(
                 rect, K.NSWindowStyleMaskBorderless | K.NSWindowStyleMaskNonactivatingPanel,
                 K.NSBackingStoreBuffered, False)
             p.setLevel_(K.NSStatusWindowLevel)
@@ -1764,7 +1874,7 @@ def run_app() -> None:
             p.setBackgroundColor_(K.NSColor.clearColor())
             p.setHasShadow_(True)
             p.setAppearance_(K.NSAppearance.appearanceNamed_(K.NSAppearanceNameDarkAqua))
-            v = ScreenfeedDragView.alloc().initWithFrame_(K.NSMakeRect(0, 0, W, H))
+            v = MakeThisBiggerDragView.alloc().initWithFrame_(K.NSMakeRect(0, 0, W, H))
             v.setMaterial_(K.NSVisualEffectMaterialHUDWindow)
             v.setBlendingMode_(K.NSVisualEffectBlendingModeBehindWindow)
             v.setState_(K.NSVisualEffectStateActive)
@@ -1806,7 +1916,7 @@ def run_app() -> None:
                 return t
 
             def icon_button(rect, sym, size, tint, action, tip):
-                b = ScreenfeedButton.alloc().initWithFrame_(rect)
+                b = MakeThisBiggerButton.alloc().initWithFrame_(rect)
                 b.setBordered_(False)
                 b.setImage_(symbol(sym, size))
                 b.setImagePosition_(K.NSImageOnly)
@@ -1834,10 +1944,19 @@ def run_app() -> None:
 
             # header: timer + state, then Record / Send / discard as real buttons
             self.timer = label(R(12, 10, 86, 32), 26, tertiary, weight=-0.2, mono=True)
-            self.sub = label(R(100, 20, W - 112, 16), 12, secondary)
+            self.sub = label(R(100, 26, W - 112, 16), 12, secondary)
+            # the tool's mark and name, top right
+            name = label(R(0, 9, 10, 16), 12, K.NSColor.labelColor(), weight=0.3)
+            name.setStringValue_("makethisbigger")
+            name.sizeToFit()
+            nw = name.frame().size.width
+            name.setFrame_(R(W - 12 - nw, 9, nw, 16))
+            mark = K.NSImageView.alloc().initWithFrame_(R(W - 12 - nw - 5 - 18, 8, 18, 18))
+            mark.setImage_(logo_image(18))
+            v.addSubview_(mark)
             def capsule(rect, action, tip):
                 # self-drawn button: keeps its colours although the panel is never the key window
-                b = ScreenfeedButton.alloc().initWithFrame_(rect)
+                b = MakeThisBiggerButton.alloc().initWithFrame_(rect)
                 b.setBordered_(False)
                 b.setWantsLayer_(True)
                 b.layer().setCornerRadius_(8)
@@ -1850,9 +1969,9 @@ def run_app() -> None:
                 return b
 
             self.rec = capsule(R(10, 48, 104, 30), "onRec:", "Start recording")
-            self.send = capsule(R(120, 48, 100, 30), "onSend:", "Send what was recorded to Claude")
+            self.send = capsule(R(120, 48, 100, 30), "onSend:", "Send what was recorded to your coding agent")
             self.drop = capsule(R(226, 48, W - 10 - 226, 30), "onDiscard:",
-                                "Throw away what was recorded but not sent yet (it never reaches Claude)")
+                                "Throw away what was recorded but not sent yet (it never reaches the agent)")
 
             # screen + auto-send pickers
             icon(R(12, 92, 18, 18), "display", 13, secondary)
@@ -1876,18 +1995,25 @@ def run_app() -> None:
 
             # where Claude puts the changes of a batch
             icon(R(12, 120, 18, 18), "arrow.triangle.branch", 13, secondary)
-            self.deliverpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 116, W - 70, 26), False)
+            self.deliverpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 116, W - 70 - 26, 26), False)
             self.deliverpick.setBordered_(False)
             self.deliverpick.setFont_(K.NSFont.systemFontOfSize_(12))
             self.deliverpick.setTarget_(self)
             self.deliverpick.setAction_("onDeliver:")
-            self.deliverpick.setToolTip_("Where Claude puts the changes of each batch")
+            self.deliverpick.setToolTip_("Where the agent puts the changes of each batch"
+                                         " (No branch instructions: the batch says nothing about it)")
             v.addSubview_(self.deliverpick)
             self.deliver_items = []
             # show / hide the note on the recorded screen ("Ready …", "● REC …"); the frame stays
             self.notebtn = icon_button(R(W - 12 - 24, 119, 24, 20), "eye", 13, secondary, "onNote:",
                                        "Show or hide the note on the recorded screen (the frame stays)")
             self.note_shown = None
+            # a red ring around the mouse cursor on screen, like the one in the frames
+            self.ringbtn = icon_button(R(W - 12 - 24 - 26, 119, 24, 20), "cursorarrow.rays", 13, secondary, "onRing:",
+                                       "Show a red ring around the mouse cursor")
+            if self.ringbtn.image() is None:  # older macOS without that symbol
+                self.ringbtn.setImage_(symbol("circle", 13))
+            self.ring_shown, self.ringwin, self.ringtimer, self.ringmons = None, None, None, []
 
             separator(150)
             self.stat = label(R(12, 158, W - 24, 15), 11, secondary)
@@ -1924,7 +2050,7 @@ def run_app() -> None:
 
             separator(200)
             hdr = label(R(12, 208, 200, 13), 10, tertiary, weight=0.3)
-            hdr.setStringValue_("SENT TO CLAUDE")
+            hdr.setStringValue_("SENT TO YOUR AGENT")
             self.hist_icons, self.hist = [], []
             for i in range(4):
                 top = 225 + 17 * i
@@ -1932,12 +2058,22 @@ def run_app() -> None:
                 self.hist.append(label(R(30, top, W - 42, 15), 11, secondary, mono=True))
 
             # footer: build + quit
-            self.build_lbl = label(R(12, H - 22, W - 60, 13), 9.5, tertiary, mono=True)
+            self.build_lbl = label(R(12, H - 22, W - 60 - 104, 13), 9.5, tertiary, mono=True)
+            site = MakeThisBiggerButton.alloc().initWithFrame_(R(W - 12 - 20 - 8 - 100, H - 24, 100, 16))
+            site.setBordered_(False)
+            site.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_("makethisbigger.com", {
+                K.NSFontAttributeName: K.NSFont.systemFontOfSize_(10), K.NSForegroundColorAttributeName: secondary,
+                K.NSUnderlineStyleAttributeName: K.NSUnderlineStyleSingle}))
+            site.setAlignment_(K.NSTextAlignmentRight)
+            site.setTarget_(self)
+            site.setAction_("onWebsite:")
+            site.setToolTip_("Open makethisbigger.com")
+            v.addSubview_(site)
             self.build_lbl.setStringValue_(BUILD)
             self.build_lbl.setToolTip_("When the running version was built (file time · git commit,"
                                        " + = uncommitted changes)")
             self.quit = icon_button(R(W - 12 - 20, H - 25, 20, 18), "power", 12, tertiary, "onQuit:",
-                                    "Quit screenfeed")
+                                    "Quit makethisbigger")
             self.quit_armed = 0.0
             self.n = 0
             self.acting = None  # (button, title) while a clicked action runs: shown at once
@@ -1951,14 +2087,14 @@ def run_app() -> None:
 
         # -- actions ---------------------------------------------------------------------------
         def onRec_(self, sender):
-            log("ui click: record/pause", enabled=getattr(sender, "sf_enabled", True))
-            if not getattr(sender, "sf_enabled", True):
+            log("ui click: record/pause", enabled=getattr(sender, "mtb_enabled", True))
+            if not getattr(sender, "mtb_enabled", True):
                 return
             self.act(self.rec, "Pausing…" if ctl.recording else "Starting…", ctl.toggle)
 
         def onSend_(self, sender):
-            log("ui click: send", enabled=getattr(sender, "sf_enabled", True))
-            if not getattr(sender, "sf_enabled", True):
+            log("ui click: send", enabled=getattr(sender, "mtb_enabled", True))
+            if not getattr(sender, "mtb_enabled", True):
                 return
             self.act(self.send, "Sending…", lambda: ctl.send(manual=True))
 
@@ -1995,6 +2131,62 @@ def run_app() -> None:
             set_config("deliver", choice)
             log("ui deliver", mode=choice)
             self.deliver_key = None
+
+        def onRing_(self, sender):
+            shown = not cursor_ring_shown()
+            set_config("cursor_ring", shown)
+            log("ui cursor ring", shown=shown)
+
+        def moveRing_(self, timer):
+            try:  # an exception escaping a timer callback would stop the timer for good
+                loc = K.NSEvent.mouseLocation()
+                self.ringwin.setFrameOrigin_((loc.x - RING_BOX / 2, loc.y - RING_BOX / 2))
+            except Exception:  # noqa: BLE001
+                pass
+
+        @objc.python_method
+        def syncRing(self):
+            shown = cursor_ring_shown()
+            if shown == self.ring_shown:
+                return
+            self.ring_shown = shown
+            self.ringbtn.setContentTintColor_(K.NSColor.systemRedColor() if shown else K.NSColor.secondaryLabelColor())
+            self.ringbtn.setToolTip_("Hide the red ring around the mouse cursor" if shown
+                                     else "Show a red ring around the mouse cursor")
+            if shown:
+                if self.ringwin is None:
+                    self.ringwin = make_cursor_ring()
+                self.moveRing_(None)
+                self.ringwin.orderFrontRegardless()
+                # Follow the cursor without delay: move the ring on every mouse event (they arrive at the
+                # mouse's own rate, well above the display's), not on a polling tick. Events over other apps
+                # come through the global monitor, events over makethisbigger's own windows through the local
+                # one. The timer is only the safety net for anything neither delivers.
+                moves = (K.NSEventMaskMouseMoved | K.NSEventMaskLeftMouseDragged
+                         | K.NSEventMaskRightMouseDragged | K.NSEventMaskOtherMouseDragged)
+
+                def moved_elsewhere(ev):
+                    self.moveRing_(None)
+
+                def moved_here(ev):
+                    self.moveRing_(None)
+                    return ev
+
+                self.ringmons = [m for m in (
+                    K.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(moves, moved_elsewhere),
+                    K.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(moves, moved_here)) if m is not None]
+                self.ringtimer = K.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
+                    1 / 120, self, "moveRing:", None, True)
+                K.NSRunLoop.currentRunLoop().addTimer_forMode_(self.ringtimer, K.NSRunLoopCommonModes)
+            else:
+                for m in self.ringmons:
+                    K.NSEvent.removeMonitor_(m)
+                self.ringmons = []
+                if self.ringtimer is not None:
+                    self.ringtimer.invalidate()
+                    self.ringtimer = None
+                if self.ringwin is not None:
+                    self.ringwin.orderOut_(None)
 
         def onNote_(self, sender):
             shown = not overlay_note_shown()
@@ -2063,21 +2255,33 @@ def run_app() -> None:
             if d["mode"] == "branch":
                 items.append((f"branch:{d['target']}", f"Branch / PR: {d['target']}"))
             items.append(("ask", "Branch / PR…"))
+            items.append(("none", "No branch instructions"))
             self.deliver_items = [k for k, _ in items]
             self.deliverpick.removeAllItems()
             self.deliverpick.addItemsWithTitles_([t for _, t in items])
             current = "branch:" + d["target"] if d["mode"] == "branch" else d["mode"]
             self.deliverpick.selectItemAtIndex_(self.deliver_items.index(current))
 
+        def onWebsite_(self, sender):
+            log("ui click: website")
+            subprocess.Popen(["open", "https://makethisbigger.com"])
+
         def onPermissions_(self, sender):
             problems = ctl.permission_problems
             kind = problems[0]["kind"] if problems else "screen"
             log("ui click: permission settings", kind=kind)
+            if kind == "skill":  # install or update the agent skill right here
+                try:
+                    log("skill install", done=" | ".join(skill_install()))
+                except Exception as e:  # noqa: BLE001
+                    log_exc("skill install failed", e)
+                self.permissions_checked = 0.0
+                return
             subprocess.Popen(["open", SETTINGS_PANES.get(kind, SETTINGS_PANES["screen"])])
 
         def onDiscard_(self, sender):
-            log("ui click: discard", enabled=getattr(sender, "sf_enabled", True))
-            if not getattr(sender, "sf_enabled", True):
+            log("ui click: discard", enabled=getattr(sender, "mtb_enabled", True))
+            if not getattr(sender, "mtb_enabled", True):
                 return
             self.act(self.drop, "Discarding…", ctl.discard)
 
@@ -2158,12 +2362,14 @@ def run_app() -> None:
                 self.banner.setHidden_(not problems)
                 if problems:
                     self.banner_text.setStringValue_(" · ".join(p["text"] for p in problems))
+                    self.banner_btn.setTitle_("Update" if problems[0]["kind"] == "skill" else "Settings")
             rec = ctl.recording
             paused = ctl.paused_with_unsent()
             sync_overlays(self.panel)
             self.syncPicker()
             self.syncDeliver()
             self.syncNote()
+            self.syncRing()
             if self.n % 900 == 0:  # every 30 s; fetches at most once a minute, in the background
                 refresh_suggestions()
             if getattr(self, "edge_rec", None) != rec:
@@ -2239,7 +2445,7 @@ def run_app() -> None:
                 h = hist[i]
                 st = h["state"]
                 if st.startswith("→"):
-                    sym, tint, what = "checkmark.circle.fill", K.NSColor.systemGreenColor(), st[2:].replace("Claude · ", "")
+                    sym, tint, what = "checkmark.circle.fill", K.NSColor.systemGreenColor(), st[2:].replace("Claude · ", "").replace("agent · ", "")
                 elif st.startswith("processing"):
                     sym, tint, what = "clock", K.NSColor.secondaryLabelColor(), "processing…"
                 elif st.startswith("skipped"):
@@ -2341,14 +2547,15 @@ def run_app() -> None:
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
-        print(f"screenfeed already running on port {PORT}", file=sys.stderr)
+        print(f"makethisbigger already running on port {PORT}", file=sys.stderr)
         log("app start aborted: port in use", port=PORT)
         sys.exit(1)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     app = K.NSApplication.sharedApplication()
     app.setActivationPolicy_(K.NSApplicationActivationPolicyAccessory)
-    ui = ScreenfeedUI.alloc().init().build()
+    app.setApplicationIconImage_(logo_image(256, tile=True))  # shown in the app's dialogs
+    ui = MakeThisBiggerUI.alloc().init().build()
     ctl.update_screens(all_screens())
     start_id = screen_info(ui.panel.screen() or K.NSScreen.mainScreen())["id"]
     try:  # remember the last picked screen across restarts (if still connected)
@@ -2365,7 +2572,7 @@ def run_app() -> None:
     K.NSRunLoop.currentRunLoop().addTimer_forMode_(timer, K.NSRunLoopCommonModes)
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: shutdown())
-    print(f"screenfeed running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
+    print(f"makethisbigger running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
     log("app started", pid=os.getpid(), build=BUILD, screen=ctl.screen and ctl.screen["label"],
         audio=default_audio_device())
     app.run()
@@ -2383,6 +2590,105 @@ def api(method: str, path: str, data: str | None = None, timeout: float = 20) ->
         return json.loads(r.read())
 
 
+# -- the agent skill: SKILL.md tells a coding agent how to work with makethisbigger ---------------------
+SKILL_SOURCE = Path(os.path.realpath(__file__)).parent / "skill" / "SKILL.md"
+SKILL_HOMES = {  # where coding agents read personal skills from
+    "claude": (Path.home() / ".claude" / "skills", "Claude Code", (".claude",)),
+    "agents": (Path.home() / ".agents" / "skills", "Codex, Gemini CLI, opencode and others (~/.agents/skills)",
+               (".agents", ".codex", ".gemini", ".config/opencode", ".cursor")),
+}
+OLD_SKILL_NAME = "screenfeed"  # the tool's and the skill's name until November 2026
+
+
+def skill_status() -> list[dict]:
+    """For every place a coding agent reads skills from: is the skill there, and is it this version?
+    state: "current", "outdated" (differs from this version: older, or edited), "old name" (only the skill
+    of the former name is there) or "missing". agent_found: one of the agents reading that place is set up."""
+    want = SKILL_SOURCE.read_bytes() if SKILL_SOURCE.exists() else None
+    out = []
+    for key, (home, agents, marks) in SKILL_HOMES.items():
+        path, old = home / "makethisbigger" / "SKILL.md", home / OLD_SKILL_NAME
+        if path.exists():
+            state = "current" if want is not None and path.read_bytes() == want else "outdated"
+        else:
+            state = "old name" if (old / "SKILL.md").exists() else "missing"
+        out.append({"target": key, "agents": agents, "path": str(path), "state": state,
+                    "old": str(old) if (old / "SKILL.md").exists() else None,
+                    "agent_found": any((Path.home() / m).is_dir() for m in marks)})
+    return out
+
+
+def skill_problem() -> str | None:
+    """What is wrong with the installed skill, as one short sentence; None when an agent can use it."""
+    states = skill_status()
+    if any(s["state"] in ("outdated", "old name") for s in states):
+        return "The agent skill is outdated: update it, then let your agent read it again"
+    if not any(s["state"] == "current" for s in states):
+        return "The agent skill is not installed: your coding agent does not know makethisbigger yet"
+    return None
+
+
+def skill_install(target: str | None = None) -> list[str]:
+    """Install or update the skill and return what was done. Without a target: wherever it (or the skill of
+    the former name) is installed, and for every agent found on this machine. A target is "claude", "agents"
+    or a skills folder. A copy that differs is kept in the data folder before it is replaced."""
+    if not SKILL_SOURCE.exists():
+        raise RuntimeError(f"{SKILL_SOURCE} is missing")
+    if target in SKILL_HOMES:
+        homes = [SKILL_HOMES[target][0]]
+    elif target:
+        homes = [Path(target).expanduser()]
+    else:
+        homes = [SKILL_HOMES[s["target"]][0] for s in skill_status() if s["state"] != "missing" or s["agent_found"]]
+    keep, done = HOME / "skill-previous", []
+
+    def set_aside(path: Path, name: str) -> None:
+        keep.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, keep / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.md")
+
+    for home in homes:
+        dest = home / "makethisbigger" / "SKILL.md"
+        if dest.exists() and dest.read_bytes() == SKILL_SOURCE.read_bytes():
+            done.append(f"already current: {dest}")
+        else:
+            if dest.exists():
+                set_aside(dest, f"{home.parent.name.lstrip('.')}-makethisbigger")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(SKILL_SOURCE, dest)
+            done.append(f"installed: {dest}")
+        old = home / OLD_SKILL_NAME
+        if (old / "SKILL.md").exists():  # the skill of the former name would start a tool that is gone
+            if [p.name for p in old.iterdir() if p.name != ".DS_Store"] == ["SKILL.md"]:
+                set_aside(old / "SKILL.md", f"{home.parent.name.lstrip('.')}-{OLD_SKILL_NAME}")
+                shutil.rmtree(old)
+                done.append(f"removed the old skill: {old} (kept in {keep})")
+            else:
+                done.append(f"left alone, it holds more than SKILL.md: {old} (remove it yourself)")
+    return done
+
+
+def cmd_skill(argv: list[str]) -> None:
+    sub = argv[2] if len(argv) > 2 else "status"
+    if sub == "show":
+        print(SKILL_SOURCE.read_text())
+        return
+    if sub == "install":
+        for line in skill_install(argv[3] if len(argv) > 3 else None) or ["no coding agent found: name a target, "
+                                                                           "e.g. makethisbigger skill install claude"]:
+            print(line)
+        return
+    if sub != "status":
+        sys.exit("usage: makethisbigger skill [status | install [claude | agents | <skills folder>] | show]")
+    for s in skill_status():
+        note = "" if s["state"] != "missing" or s["agent_found"] else " (no such agent found here)"
+        print(f"{s['state']:9}  {s['agents']}: {s['path'].replace(str(Path.home()), '~', 1)}{note}")
+    problem = skill_problem()
+    if problem:
+        print(f"{problem}. Run: makethisbigger skill install")
+        sys.exit(1)
+    print("The skill is active: an agent that reads one of the current copies can use makethisbigger.")
+
+
 def running() -> bool:
     try:
         api("GET", "/status", timeout=1)
@@ -2393,7 +2699,7 @@ def running() -> bool:
 
 def cmd_launch() -> None:
     if running():
-        print("screenfeed already running")
+        print("makethisbigger already running")
         return
     HOME.mkdir(parents=True, exist_ok=True)
     log = (HOME / "app.log").open("a")
@@ -2404,14 +2710,14 @@ def cmd_launch() -> None:
             break
         time.sleep(0.2)
     else:
-        sys.exit(f"screenfeed did not come up, see {HOME / 'app.log'}")
+        sys.exit(f"makethisbigger did not come up, see {HOME / 'app.log'}")
     for _ in range(25):  # the widget refreshes 30 times a second once it is up
         age = ui_tick_age()
         if age is not None and age < 2:
-            print(f"screenfeed running (log: {HOME / 'app.log'}, actions: {LOG})")
+            print(f"makethisbigger running (log: {HOME / 'app.log'}, actions: {LOG})")
             return
         time.sleep(0.2)
-    sys.exit(f"screenfeed is up but its widget does not refresh, see {LOG} and {HOME / 'app.log'}")
+    sys.exit(f"makethisbigger is up but its widget does not refresh, see {LOG} and {HOME / 'app.log'}")
 
 
 def ui_tick_age() -> float | None:
@@ -2432,14 +2738,18 @@ def watch_idle() -> bool:
             and not st.get("sending") and not st.get("processing"))
 
 
-def cmd_watch() -> None:
-    """One stdout line per ready batch or error. Remembers what it already printed."""
+def cmd_watch(once: bool = False) -> None:
+    """One stdout line per ready batch or error. Remembers what it already printed. once: end after the
+    next batch or error line (for agents that can only wait for a command to finish)."""
     cursor = HOME / "watch.cursor"
     HOME.mkdir(parents=True, exist_ok=True)
     READY.touch()
     seen = int(cursor.read_text() or 0) if cursor.exists() else len(READY.read_text().splitlines())
     alive, last_check, frozen, idle_since = running(), 0.0, False, None
-    print(f"SCREENFEED watching (app {'running' if alive else 'NOT running'})", flush=True)
+    print(f"MAKETHISBIGGER watching (app {'running' if alive else 'NOT running'})", flush=True)
+    if any(s["state"] in ("outdated", "old name") for s in skill_status()):
+        print("MAKETHISBIGGER NOTE the installed skill is outdated: run `makethisbigger skill install`, then read "
+              "the skill again", flush=True)
     while True:
         lines = READY.read_text().splitlines()
         for line in lines[seen:]:
@@ -2448,20 +2758,22 @@ def cmd_watch() -> None:
             except ValueError:
                 continue
             if e.get("error"):
-                print(f"SCREENFEED ERROR batch {e.get('batch', '-')}: {e['error']}", flush=True)
+                print(f"MAKETHISBIGGER ERROR batch {e.get('batch', '-')}: {e['error']}", flush=True)
             elif e.get("timeline"):
-                print(f"SCREENFEED BATCH {e['batch']} ready ({e['seconds']}s, {e['moments']} moments): "
+                print(f"MAKETHISBIGGER BATCH {e['batch']} ready ({e['seconds']}s, {e['moments']} moments): "
                       f"{e['timeline']} :: \"{e['speech'][:160]}\"", flush=True)
         if len(lines) != seen:
             seen = len(lines)
             cursor.write_text(str(seen))
+            if once:
+                return
         if time.time() - last_check > 5:
             # The Mac slept if this loop itself stood still: the widget did not refresh then either.
             slept = time.time() - last_check > 15 and last_check > 0
             last_check = time.time()
             ok = running()
             if alive and not ok:
-                print("SCREENFEED app stopped running (watch exits)", flush=True)
+                print("MAKETHISBIGGER app stopped running (watch exits)", flush=True)
                 return
             alive = ok
             # Nothing can arrive while no screen is picked and nothing is recorded, unsent or in the works: after a
@@ -2469,7 +2781,7 @@ def cmd_watch() -> None:
             if ok and watch_idle():
                 idle_since = idle_since or time.time()
                 if time.time() - idle_since > WATCH_IDLE_EXIT:
-                    print(f"SCREENFEED idle: no screen selected and nothing unsent for {WATCH_IDLE_EXIT // 60} min "
+                    print(f"MAKETHISBIGGER idle: no screen selected and nothing unsent for {WATCH_IDLE_EXIT // 60} min "
                           "(watch exits; re-arm when a screen is picked)", flush=True)
                     return
             else:
@@ -2479,7 +2791,7 @@ def cmd_watch() -> None:
                 age = None
             if age is not None and age > 10 and not frozen:
                 frozen = True  # the widget stopped refreshing: clicks may go unseen
-                print(f"SCREENFEED ERROR widget not refreshing for {age:.0f}s (see {LOG})", flush=True)
+                print(f"MAKETHISBIGGER ERROR widget not refreshing for {age:.0f}s (see {LOG})", flush=True)
             elif age is not None and age < 2:
                 frozen = False
         time.sleep(0.5)
@@ -2495,7 +2807,9 @@ def main(argv: list[str]) -> None:
         if cmd == "launch":
             return cmd_launch()
         if cmd == "watch":
-            return cmd_watch()
+            return cmd_watch(once="--once" in argv)
+        if cmd == "skill":
+            return cmd_skill(argv)
         cmd = {"pause": "stop", "resume": "start"}.get(cmd, cmd)
         if cmd in ("start", "stop", "toggle", "send", "discard"):
             r = api("POST", f"/{cmd}")
@@ -2503,7 +2817,7 @@ def main(argv: list[str]) -> None:
             if len(argv) > 2:
                 value = argv[2].strip().lower()
                 if value not in ("auto", "any") and not re.fullmatch(r"[a-z]{2,3}(,[a-z]{2,3})*", value.replace(" ", "")):
-                    sys.exit("usage: screenfeed languages <codes, e.g. en,de | auto>")
+                    sys.exit("usage: makethisbigger languages <codes, e.g. en,de | auto>")
                 set_config("languages", value.replace(" ", ""))
             print(",".join(languages()) or "auto (any language)")
             return
@@ -2512,10 +2826,10 @@ def main(argv: list[str]) -> None:
                 mode = argv[2]
                 if mode == "branch" and len(argv) > 3 and argv[3].strip():
                     set_config("deliver", f"branch:{argv[3].strip()}")
-                elif mode in ("pr", "main"):
+                elif mode in ("pr", "main", "none"):
                     set_config("deliver", mode)
                 else:
-                    sys.exit("usage: screenfeed deliver pr | main | branch <branch or #PR>")
+                    sys.exit("usage: makethisbigger deliver pr | main | branch <branch or #PR> | none")
             print(deliver_label(deliver_mode()))
             return
         elif cmd == "note":
@@ -2523,8 +2837,16 @@ def main(argv: list[str]) -> None:
             if arg in ("on", "off", "toggle"):
                 set_config("overlay_note", (not overlay_note_shown()) if arg == "toggle" else arg == "on")
             elif arg:
-                sys.exit("usage: screenfeed note [on | off | toggle]")
+                sys.exit("usage: makethisbigger note [on | off | toggle]")
             print("note shown" if overlay_note_shown() else "note hidden (the frame stays)")
+            return
+        elif cmd == "ring":
+            arg = argv[2] if len(argv) > 2 else ""
+            if arg in ("on", "off", "toggle"):
+                set_config("cursor_ring", (not cursor_ring_shown()) if arg == "toggle" else arg == "on")
+            elif arg:
+                sys.exit("usage: makethisbigger ring [on | off | toggle]")
+            print("cursor ring on" if cursor_ring_shown() else "cursor ring off")
             return
         elif cmd == "workdir":
             if len(argv) > 2:
@@ -2532,11 +2854,11 @@ def main(argv: list[str]) -> None:
                 if not os.path.isdir(path):
                     sys.exit(f"not a directory: {path}")
                 set_config("workdir", path)
-            print(config_value("workdir") or "not set (screenfeed launch / watch remember the git repository they run in)")
+            print(config_value("workdir") or "not set (makethisbigger launch / watch remember the git repository they run in)")
             return
         elif cmd == "retry":
             if len(argv) < 3 or not argv[2].isdigit():
-                sys.exit("usage: screenfeed retry <batch number>")
+                sys.exit("usage: makethisbigger retry <batch number>")
             r = api("POST", f"/retry?batch={int(argv[2])}")
         elif cmd == "auto":
             arg = argv[2] if len(argv) > 2 else "off"
@@ -2560,7 +2882,7 @@ def main(argv: list[str]) -> None:
             print(__doc__)
             return
     except urllib.error.URLError:
-        sys.exit("screenfeed is not running (start it with: screenfeed launch)")
+        sys.exit("makethisbigger is not running (start it with: makethisbigger launch)")
     print(json.dumps(r, indent=2, ensure_ascii=False))
 
 
