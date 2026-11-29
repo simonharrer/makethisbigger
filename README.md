@@ -11,8 +11,8 @@ into batches your coding agent can act on.
 
 [![A real session: talking and pointing at the example app; afterwards the agent's four changes and its pull request](media/makethisbigger-real-session.gif)](https://makethisbigger.com/assets/real-session.mp4)
 
-*A real session on the [example app](example/), 58 seconds. The talk is a screen recording; the wait for the
-batch is sped up six times. The changes and the [pull request](https://github.com/simonharrer/makethisbigger/pull/1)
+*A real session on the [example app](example/), 64 seconds. The talk is a screen recording; the wait for the
+batch is sped up six times. The start (typing `/visual`, pressing Record) is recreated in a browser. The changes and the [pull request](https://github.com/simonharrer/makethisbigger/pull/1)
 at the end were recorded separately in a browser, because the example had left the screen before the agent was
 done; the pull request was opened from an earlier take of the same remarks and updated with this one. Menu bar
 and Dock are cropped and labels are added. Click it for the version with sound. An animated explainer is on [makethisbigger.com](https://makethisbigger.com).*
