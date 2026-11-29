@@ -38,6 +38,7 @@ makethisbigger send              # cut and send the current batch now
 makethisbigger retry <n>         # process a failed batch again from the raw video it kept
 makethisbigger deliver [pr | main | branch <name or #PR> | none]  # where batches go: new PR each (default), main,
                              #   one branch/PR, or none (the batch carries no branch instructions)
+makethisbigger audio [<name> | default | none]  # show or pick the microphone (a close one transcribes better)
 makethisbigger languages [en,de|auto]  # spoken languages (default en,de); others are re-read in the last allowed one
 makethisbigger workdir [path]    # repo whose open PRs and branches the Deliver dialog suggests; launch/watch
                              #   remember the git repo they run in, so run them from the app's repo

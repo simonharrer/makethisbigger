@@ -97,6 +97,7 @@ python3 -m http.server 8770 --bind 127.0.0.1 --directory example   # then open h
 | Display picker | Which display is recorded, or "No screen" to disable recording; remembered across restarts |
 | Deliver picker | Where the agent puts each batch's changes: a new pull request per batch from main, commits on main, one branch / pull request (asks for its name or #number), or no branch instructions (the batch says nothing about branches, commits or pull requests) |
 | Auto-send picker | Off, every 30 s, 1, 2 or 5 min (batches without speech are skipped) |
+| Microphone picker | Which microphone records: the system's input, one you pick, or none. A close microphone transcribes much better than a display's built-in one; a change applies from the next Record or Resume |
 | ✨ line | The latest status message from the agent, with how long ago it came ("1 min ago") |
 | Sent to your agent | The last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
 | Cursor button | A ring follows the mouse cursor on screen, grey while not recording and red while recording, so that people watching your screen see where you point |
@@ -119,6 +120,7 @@ makethisbigger start | stop            record / pause   (aliases: resume | pause
 makethisbigger send                    send the current batch
 makethisbigger retry <n>               process a failed batch again from the raw video it kept
 makethisbigger languages [en,de|auto]  show or set the spoken languages (default en,de)
+makethisbigger audio [<name>|default|none]  show or pick the microphone (part of a name is enough)
 makethisbigger deliver [pr|main|branch <name or #PR>|none]  where the agent puts each batch: a new PR per batch from
                                    main (default), commits on main, one branch / pull request, or none (no
                                    branch instructions in the batch); also in the widget
@@ -164,7 +166,7 @@ makes the changes, and reports back in the widget with `makethisbigger say`.
 | Variable | Default |
 |---|---|
 | `MAKETHISBIGGER_LANG` | one fixed language, e.g. `de` (overrides `MAKETHISBIGGER_LANGUAGES`) |
-| `MAKETHISBIGGER_AUDIO` | system default input; a device name or `none` |
+| `MAKETHISBIGGER_AUDIO` | system default input; a device name or `none`. `makethisbigger audio <name>` picks one for good and wins over this |
 | `MAKETHISBIGGER_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin` |
 | `MAKETHISBIGGER_FPS` | `5` |
 | `MAKETHISBIGGER_MAX_MOMENTS` | `24` frames per batch |

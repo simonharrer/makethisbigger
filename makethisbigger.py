@@ -34,6 +34,8 @@ Commands:
   makethisbigger note [on|off|toggle]  show or hide the note on the recorded screen (the frame stays)
   makethisbigger ring [on|off|toggle]  show a red ring around the mouse cursor on screen, like the one in the
                               frames, so that people watching your screen see where you point
+  makethisbigger audio [<name> | default | none]   show or pick the microphone (part of a name is enough);
+                              default = the system's input, none = record without sound
   makethisbigger languages [x,y|auto]  show or set the spoken languages (default en,de); others are re-read
                               in the last allowed one (whisper invents foreign text on silence)
   makethisbigger auto <sec|off>   send automatically every <sec> seconds
@@ -216,9 +218,18 @@ def _log_uncaught(args: threading.ExceptHookArgs) -> None:
 # --------------------------------------------------------------------------------------------
 
 
-def default_audio_device() -> str:
-    if AUDIO:
-        return AUDIO
+def audio_devices() -> list[str]:
+    """The names of the microphones and other audio inputs macOS offers."""
+    try:
+        import AVFoundation as AV
+
+        return [str(d.localizedName()) for d in AV.AVCaptureDevice.devicesWithMediaType_(AV.AVMediaTypeAudio)]
+    except Exception:
+        return []
+
+
+def system_audio_device() -> str:
+    """The system's default input, or "none"."""
     try:
         import AVFoundation as AV
 
@@ -226,6 +237,18 @@ def default_audio_device() -> str:
         return str(d.localizedName()) if d else "none"
     except Exception:
         return "none"
+
+
+def default_audio_device() -> str:
+    """The microphone a recording uses: the one picked in the widget or with `makethisbigger audio` (if it is
+    connected), else MAKETHISBIGGER_AUDIO, else the system's default input. Read at every recording start,
+    so a change needs no restart."""
+    picked = str(config_value("audio") or "")
+    if picked == "none" or (picked and picked in audio_devices()):
+        return picked
+    if AUDIO:
+        return AUDIO
+    return system_audio_device()
 
 
 def media_length(path: Path) -> float:
@@ -446,8 +469,9 @@ class Recorder:
 
     def alive(self) -> bool:
         if self.helper is not None and self.helper.poll() is not None:
-            if self.helper.returncode != 0 and not SCK["failed"]:
-                # cannot capture (e.g. no permission): every later recorder falls back to avfoundation
+            if self.helper.returncode != 0 and not SCK["failed"] and self.stopped_at is None:
+                # cannot capture (e.g. no permission): every later recorder falls back to avfoundation.
+                # A helper that was stopped on purpose (pause, screen switch) may end with a signal: no failure.
                 SCK["failed"] = self.helper_tail() or f"mtbcapture exited with {self.helper.returncode}"
                 log("mtbcapture failed, falling back to avfoundation", rec=self.name, error=SCK["failed"])
             return False
@@ -1042,6 +1066,7 @@ class Controller:
             "deliver_label": deliver_label(deliver_mode()),
             "workdir": config_value("workdir"),
             "overlay_note": overlay_note_shown(),
+            "audio": default_audio_device(),
             "cursor_ring": cursor_ring_shown(),
             "capture": (self.rec.capture if self.rec else
                         ("sck" if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] else "avfoundation")),
@@ -1877,7 +1902,7 @@ def run_app() -> None:
 
     class MakeThisBiggerUI(K.NSObject):
         def build(self):
-            W, H = 340, 314
+            W, H = 340, 342
             self.W, self.H = W, H
             vf = K.NSScreen.mainScreen().visibleFrame()
             rect = K.NSMakeRect(vf.origin.x + vf.size.width - W - 24, vf.origin.y + 24, W, H)
@@ -2042,13 +2067,24 @@ def run_app() -> None:
                 self.ringbtn.setImage_(symbol("circle", 13))
             self.ring_shown, self.ringwin, self.ringtimer, self.ringmons, self.ring_rec = None, None, None, [], None
 
-            separator(150)
-            self.stat = label(R(12, 158, W - 24, 15), 11, secondary)
-            self.claude_icon = icon(R(11, 176, 16, 15), "sparkles", 11, K.NSColor.systemOrangeColor())
-            self.msg = label(R(30, 176, W - 42, 15), 11, K.NSColor.labelColor())
+            # which microphone records
+            icon(R(12, 148, 18, 18), "mic", 13, secondary)
+            self.micpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 144, W - 42, 26), False)
+            self.micpick.setBordered_(False)
+            self.micpick.setFont_(K.NSFont.systemFontOfSize_(12))
+            self.micpick.setTarget_(self)
+            self.micpick.setAction_("onMic:")
+            self.micpick.setToolTip_("Which microphone records (a change applies from the next Record or Resume)")
+            v.addSubview_(self.micpick)
+            self.mic_items, self.mic_key, self.mic_checked = [], None, 0.0
+
+            separator(178)
+            self.stat = label(R(12, 186, W - 24, 15), 11, secondary)
+            self.claude_icon = icon(R(11, 204, 16, 15), "sparkles", 11, K.NSColor.systemOrangeColor())
+            self.msg = label(R(30, 204, W - 42, 15), 11, K.NSColor.labelColor())
 
             # permission banner: over the status and Claude lines while something is missing
-            self.banner = K.NSView.alloc().initWithFrame_(R(10, 154, W - 20, 40))
+            self.banner = K.NSView.alloc().initWithFrame_(R(10, 182, W - 20, 40))
             self.banner.setWantsLayer_(True)
             self.banner.layer().setCornerRadius_(8)
             self.banner.layer().setBackgroundColor_(K.NSColor.colorWithRed_green_blue_alpha_(0.45, 0.33, 0.05, 0.95).CGColor())
@@ -2075,12 +2111,12 @@ def run_app() -> None:
             v.addSubview_(self.banner)
             self.permissions_checked = 0.0
 
-            separator(200)
-            hdr = label(R(12, 208, 200, 13), 10, tertiary, weight=0.3)
+            separator(228)
+            hdr = label(R(12, 236, 200, 13), 10, tertiary, weight=0.3)
             hdr.setStringValue_("SENT TO YOUR AGENT")
             self.hist_icons, self.hist = [], []
             for i in range(4):
-                top = 225 + 17 * i
+                top = 253 + 17 * i
                 self.hist_icons.append(icon(R(11, top, 15, 15), "circle", 11, tertiary))
                 self.hist.append(label(R(30, top, W - 42, 15), 11, secondary, mono=True))
 
@@ -2179,6 +2215,28 @@ def run_app() -> None:
             set_config("deliver", choice)
             log("ui deliver", mode=choice)
             self.deliver_key = None
+
+        def onMic_(self, sender):
+            i = int(sender.indexOfSelectedItem())
+            if 0 <= i < len(self.mic_items):
+                set_config("audio", self.mic_items[i])
+                log("ui microphone", device=self.mic_items[i] or "system default")
+                self.mic_key = None
+
+        @objc.python_method
+        def syncMic(self):
+            names, picked, system = audio_devices(), str(config_value("audio") or ""), system_audio_device()
+            key = (tuple(names), picked, system)
+            if key == self.mic_key:
+                return
+            self.mic_key = key
+            items = [("", f"System input ({system})")] + [(n, n) for n in names] + [("none", "No microphone")]
+            if picked and picked != "none" and picked not in names:
+                items.insert(1, (picked, f"{picked} (not connected)"))
+            self.mic_items = [k for k, _ in items]
+            self.micpick.removeAllItems()
+            self.micpick.addItemsWithTitles_([title for _, title in items])
+            self.micpick.selectItemAtIndex_(self.mic_items.index(picked) if picked in self.mic_items else 0)
 
         def onRing_(self, sender):
             shown = not cursor_ring_shown()
@@ -2445,6 +2503,9 @@ def run_app() -> None:
                     (HOME / "widget.json").write_text(json.dumps(pos))
                 except OSError:
                     pass
+            if t - self.mic_checked > 3:  # microphones come and go
+                self.mic_checked = t
+                self.syncMic()
             if t - self.permissions_checked > 5:
                 self.permissions_checked = t
                 problems = permission_problems()
@@ -2932,6 +2993,24 @@ def main(argv: list[str]) -> None:
             elif arg:
                 sys.exit("usage: makethisbigger note [on | off | toggle]")
             print("note shown" if overlay_note_shown() else "note hidden (the frame stays)")
+            return
+        elif cmd == "audio":
+            arg = " ".join(argv[2:]).strip()
+            names = audio_devices()
+            if arg in ("default", "system"):
+                set_config("audio", "")
+            elif arg == "none":
+                set_config("audio", "none")
+            elif arg:
+                hits = [n for n in names if n.lower() == arg.lower()] or [n for n in names if arg.lower() in n.lower()]
+                if len(hits) != 1:
+                    sys.exit(f"{'no' if not hits else 'more than one'} audio input matches {arg!r}; there are: "
+                             + ", ".join(names))
+                set_config("audio", hits[0])
+            using = default_audio_device()
+            print(f"audio input: {using}" + ("" if config_value("audio") else " (system default)"))
+            for n in names:
+                print(("* " if n == using else "  ") + n)
             return
         elif cmd == "ring":
             arg = argv[2] if len(argv) > 2 else ""
