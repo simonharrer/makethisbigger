@@ -7,8 +7,13 @@
 [![“Make this bigger.” Talk and point at your screen; your coding agent changes the code.](media/keyvisual.png)](https://makethisbigger.com)
 
 **Show Claude what you mean.** Talk while pointing at your screen with the mouse, and makethisbigger turns it
-into batches your coding agent can act on. Watch the 47-second demo at
-[makethisbigger.com](https://makethisbigger.com).
+into batches your coding agent can act on.
+
+[![A real session: talking and pointing at the example app, then the agent applies the batch](media/makethisbigger-real-session.gif)](https://makethisbigger.com/assets/real-session.mp4)
+
+*A real session on the [example app](example/), 55 seconds. The wait for the batch is sped up six times and the
+menu bar and Dock are cropped; nothing else is edited. Click it for the version with sound. An animated
+explainer is on [makethisbigger.com](https://makethisbigger.com).*
 
 Built for and tested with Claude Code; the skill also loads in other agents that read the Agent Skills format
 (Codex, Gemini CLI, opencode, …).
@@ -63,6 +68,15 @@ batch becomes a folder with a `timeline.md`:
 
 Your agent watches for new batches, reads them, and changes the code of whatever you were showing.
 
+## Try it on the example
+
+[`example/`](example/) is a small orders page with a few flaws on purpose. Serve it, open it, and say what bothers
+you while pointing at it:
+
+```sh
+python3 -m http.server 8770 --bind 127.0.0.1 --directory example   # then open http://127.0.0.1:8770
+```
+
 ## Three ways to work with it
 
 - **Review it together.** Go through your product in a call and improve it as you talk. Every improvement
@@ -85,13 +99,14 @@ Your agent watches for new batches, reads them, and changes the code of whatever
 | Auto-send picker | Off, every 30 s, 1, 2 or 5 min (batches without speech are skipped) |
 | ✨ line | The latest status message from the agent, with how long ago it came ("1 min ago") |
 | Sent to your agent | The last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
-| Cursor button | A red ring follows the mouse cursor on screen, like the one in the frames, so that people watching your screen see where you point |
+| Cursor button | A ring follows the mouse cursor on screen, grey while not recording and red while recording, so that people watching your screen see where you point |
 | Eye button | Show or hide the note on the recorded screen ("Ready …", "● REC …"); the coloured frame stays |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
 | Name and link | The tool's name at the top; makethisbigger.com, build time and git commit at the bottom |
 | Power button | Quit (asks for a second click if there is unsent content) |
+| Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, records or pauses, sends, and quits |
 
-While the app runs, the selected display shows a green frame with a **Ready** badge, so you always
+While the app runs, the selected display shows a grey frame with a **Ready** badge, so you always
 know which screen Rec will record. While recording, it turns into a pulsing red frame with a
 **● REC** badge, and other displays show **Not recorded**. The frames are click-through and kept
 out of the recording.
@@ -112,7 +127,7 @@ makethisbigger auto <seconds|off>      periodic sending
 makethisbigger screens                 list displays (* = selected)
 makethisbigger screen <n|name|none>    pick the recorded display (none = recording disabled)
 makethisbigger note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
-makethisbigger ring [on|off|toggle]    show a red ring around the mouse cursor on screen
+makethisbigger ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, else grey)
 makethisbigger workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
 makethisbigger say "<text>"            show a message in the widget (used by the agent)
 makethisbigger status                  JSON state, including unsent time and history
@@ -156,6 +171,7 @@ makes the changes, and reports back in the widget with `makethisbigger say`.
 | `MAKETHISBIGGER_KEEP_VIDEO` | unset; `1` keeps the raw video of each batch |
 | `MAKETHISBIGGER_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `makethisbigger languages en,de` (or `auto`) |
 | `MAKETHISBIGGER_HOME` | `~/.makethisbigger` |
+| `MAKETHISBIGGER_SHOW_IN_CAPTURES` | unset; `1` lets other screen recorders see the frame and badges (to film a demo) |
 | `MAKETHISBIGGER_PORT` | `47811` |
 
 ## makethisbigger stays out of the picture

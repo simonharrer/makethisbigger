@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orchard · Orders</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><span class="logo"></span>Orchard</div>
+  <nav>
+    <a href="#">Overview</a>
+    <a href="#" class="on">Orders</a>
+    <a href="#">Customers</a>
+    <a href="#">Reports</a>
+    <a href="#">Settings</a>
+  </nav>
+</aside>
+
+<main>
+  <header class="head">
+    <div>
+      <h1>Orders</h1>
+      <p class="sub">This week · 128 orders</p>
+    </div>
+    <button class="export" type="button">Export CSV</button>
+  </header>
+
+  <div class="cols">
+    <table class="orders">
+      <thead>
+        <tr><th>Order</th><th>Custmer</th><th>Status</th><th class="amount">Amount</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="id">#1042</td><td>Mara Lindqvist</td><td><span class="badge paid">Paid</span></td><td class="amount">$1,240.00</td></tr>
+        <tr><td class="id">#1041</td><td>Theo Banerjee</td><td><span class="badge pending">Pending</span></td><td class="amount">$86.50</td></tr>
+        <tr><td class="id">#1040</td><td>Ines Oyelaran</td><td><span class="badge paid">Paid</span></td><td class="amount">$312.00</td></tr>
+        <tr><td class="id">#1039</td><td>Jonas Whitfield</td><td><span class="badge refunded">Refunded</span></td><td class="amount">$9.99</td></tr>
+        <tr><td class="id">#1038</td><td>Priya Calloway</td><td><span class="badge paid">Paid</span></td><td class="amount">$2,075.40</td></tr>
+        <tr><td class="id">#1037</td><td>Lukas Albrecht</td><td><span class="badge pending">Pending</span></td><td class="amount">$540.00</td></tr>
+      </tbody>
+    </table>
+
+    <section class="card">
+      <h2>Revenue · this week</h2>
+      <p class="value">$18420</p>
+      <div class="bars"><i style="height:38%"></i><i style="height:55%"></i><i style="height:44%"></i><i style="height:70%"></i><i style="height:62%"></i><i style="height:84%"></i><i style="height:100%"></i></div>
+    </section>
+  </div>
+</main>
+
+<script src="reload.js"></script>
+</body>
+</html>

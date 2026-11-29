@@ -43,7 +43,7 @@ makethisbigger workdir [path]    # repo whose open PRs and branches the Deliver 
                              #   remember the git repo they run in, so run them from the app's repo
 makethisbigger note on | off     # show/hide the note on the recorded screen (also the eye in the widget);
                              #   the coloured frame stays
-makethisbigger ring on | off     # a red ring around the mouse cursor on screen (also the cursor button in the widget)
+makethisbigger ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also the cursor button)
 makethisbigger auto 60 | off     # periodic sending
 makethisbigger say "text"        # show a short status line from you in the widget
 makethisbigger watch [--once]    # one line per ready batch or error; --once ends after the next one
@@ -172,7 +172,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 - The recorded screen is picked in the widget's "Screen:" dropdown, or with `makethisbigger screens` /
   `makethisbigger screen <n|name|none>` (default: the last pick, else the display the widget starts on).
   "No screen" disables recording (and pauses a running one). While the app runs and is not
-  recording, the selected display shows a green "Ready" frame. Picking a screen flashes
+  recording, the selected display shows a grey "Ready" frame. Picking a screen flashes
   "This screen will be recorded" on it for 2s; while recording, switching moves the recording at once
   and keeps what was recorded so far in the batch. While recording, that display gets a pulsing red frame and a
   "● REC" badge, and the widget gets a red border; other displays show "Not recorded".

@@ -1378,8 +1378,16 @@ def render_frame(seg: Clip, t: float, x: float, y: float, base: Path) -> dict:
 
     off = min(max(t - seg.actual_start, 0), max(seg.duration - 0.15, 0))
     png = base.with_suffix(".png")
-    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{off:.3f}",
-                    "-i", str(seg.path), "-frames:v", "1", str(png)], check=True)
+    # The very end of a clip can lack a decodable frame (after a pause its reported length may reach past
+    # the last video frame): step back until one comes out, so that a moment there cannot fail the batch.
+    for back in (0.0, 0.5, 1.0, 2.0, off):
+        png.unlink(missing_ok=True)
+        subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{max(off - back, 0.0):.3f}",
+                        "-i", str(seg.path), "-frames:v", "1", str(png)], check=False)
+        if png.exists() and png.stat().st_size > 0:
+            break
+    else:
+        raise RuntimeError(f"no frame at {off:.1f}s in {seg.path.name}")
     img = Image.open(png).convert("RGB")
     png.unlink(missing_ok=True)
     W, H = img.size
@@ -1646,8 +1654,8 @@ def run_app() -> None:
     overlays: dict = {"key": None, "wins": []}
 
     def make_overlay(s, mode: str):
-        """mode: "rec" (being recorded, red pulsing), "ready" / "flash" (green: recorded when you
-        press Rec; "flash" = thicker, right after picking it), "paused" (green), "off" (other screen)."""
+        """mode: "rec" (being recorded, red pulsing), "ready" / "flash" (grey: recorded when you
+        press Rec; "flash" = thicker, right after picking it), "paused" (grey), "off" (other screen)."""
         recorded = mode != "off"
         f, vf = s.frame(), s.visibleFrame()
         w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -1659,7 +1667,8 @@ def run_app() -> None:
         w.setHasShadow_(False)
         w.setIgnoresMouseEvents_(True)
         w.setLevel_(K.NSStatusWindowLevel)
-        w.setSharingType_(K.NSWindowSharingNone)
+        if os.environ.get("MAKETHISBIGGER_SHOW_IN_CAPTURES") != "1":  # 1: other recorders see the frames (to film a demo)
+            w.setSharingType_(K.NSWindowSharingNone)
         w.setCollectionBehavior_(K.NSWindowCollectionBehaviorCanJoinAllSpaces
                                  | K.NSWindowCollectionBehaviorStationary
                                  | K.NSWindowCollectionBehaviorFullScreenAuxiliary
@@ -1671,10 +1680,10 @@ def run_app() -> None:
             border = K.NSView.alloc().initWithFrame_(K.NSMakeRect(0, 0, fw, fh))
             border.setWantsLayer_(True)
             layer = border.layer()
-            green = K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.13, 0.80, 0.33, 1.0)
-            dark_green = K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.05, 0.50, 0.20, 0.95)
+            grey = K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.55, 0.55, 0.57, 1.0)  # not recording
+            dark_grey = K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.27, 0.27, 0.29, 0.95)
             layer.setBorderWidth_({"rec": 10, "flash": 10}.get(mode, 6))
-            layer.setBorderColor_((red if mode == "rec" else green).CGColor())
+            layer.setBorderColor_((red if mode == "rec" else grey).CGColor())
             pulse = Quartz.CABasicAnimation.animationWithKeyPath_("opacity")
             pulse.setFromValue_(1.0)
             pulse.setToValue_(0.35)
@@ -1686,9 +1695,9 @@ def run_app() -> None:
                 text, bg, size = ("●  REC    This screen is being recorded  ·  screen + microphone + cursor",
                                   red, 15)
             elif mode == "paused":
-                text, bg, size = "⏸  Paused  ·  Resume records this screen", dark_green, 12
+                text, bg, size = "⏸  Paused  ·  Resume records this screen", dark_grey, 12
             else:
-                text, bg, size = ("Ready  ·  press Rec to record this screen", dark_green,
+                text, bg, size = ("Ready  ·  press Rec to record this screen", dark_grey,
                                   15 if mode == "flash" else 12)
             root.addSubview_(border)
         else:
@@ -1735,20 +1744,31 @@ def run_app() -> None:
                                  | K.NSWindowCollectionBehaviorFullScreenAuxiliary
                                  | K.NSWindowCollectionBehaviorIgnoresCycle)
 
-        def draw(rect):
-            c, r = RING_BOX / 2, 21.0
-            circle = K.NSBezierPath.bezierPathWithOvalInRect_(K.NSMakeRect(c - r, c - r, 2 * r, 2 * r))
-            for color, width in ((K.NSColor.whiteColor(), 6.5),
-                                 (K.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.118, 0.118, 1.0), 3.5)):
-                color.set()
-                circle.setLineWidth_(width)
-                circle.stroke()
-            return True
-
         view = K.NSImageView.alloc().initWithFrame_(K.NSMakeRect(0, 0, RING_BOX, RING_BOX))
-        view.setImage_(K.NSImage.imageWithSize_flipped_drawingHandler_(K.NSMakeSize(RING_BOX, RING_BOX), False, draw))
+        view.setImage_(cursor_ring_image(False))
         w.setContentView_(view)
         return w
+
+    ring_images: dict = {}
+
+    def cursor_ring_image(recording: bool):
+        """The ring around the cursor: red while recording, grey while not."""
+        if recording not in ring_images:
+            rgb = (1.0, 0.118, 0.118) if recording else (0.52, 0.52, 0.54)
+
+            def draw(rect):
+                c, r = RING_BOX / 2, 21.0
+                circle = K.NSBezierPath.bezierPathWithOvalInRect_(K.NSMakeRect(c - r, c - r, 2 * r, 2 * r))
+                for color, width in ((K.NSColor.whiteColor(), 6.5),
+                                     (K.NSColor.colorWithSRGBRed_green_blue_alpha_(rgb[0], rgb[1], rgb[2], 1.0), 3.5)):
+                    color.set()
+                    circle.setLineWidth_(width)
+                    circle.stroke()
+                return True
+
+            ring_images[recording] = K.NSImage.imageWithSize_flipped_drawingHandler_(
+                K.NSMakeSize(RING_BOX, RING_BOX), False, draw)
+        return ring_images[recording]
 
     def sync_overlays(widget_panel):
         flashing = now() < ctl.flash_until
@@ -1801,7 +1821,7 @@ def run_app() -> None:
                 K.NSImageSymbolConfiguration.configurationWithPaletteColors_([color]))
         return img.imageWithSymbolConfiguration_(cfg)
 
-    def logo_image(size: float, tile: bool = False):
+    def logo_image(size: float, tile: bool = False, ring_rgb: tuple = (1.0, 0.118, 0.118)):
         """makethisbigger's mark: the red ring it draws around the cursor, with the cursor in its centre.
         tile=True puts it on a dark rounded square (the application icon). Same shapes as
         media/icons/favicon.svg and icon.svg, in a 64-unit square."""
@@ -1817,7 +1837,7 @@ def run_app() -> None:
                     K.NSMakeRect(0, 0, 64, 64), 14.5, 14.5).fill()
             circle = K.NSBezierPath.bezierPathWithOvalInRect_(K.NSMakeRect(cx - r, cy - r, 2 * r, 2 * r))
             for color, width in ((K.NSColor.whiteColor(), ring + 2 * halo),
-                                 (K.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.118, 0.118, 1.0), ring)):
+                                 (K.NSColor.colorWithSRGBRed_green_blue_alpha_(ring_rgb[0], ring_rgb[1], ring_rgb[2], 1.0), ring)):
                 color.set()
                 circle.setLineWidth_(width)
                 circle.stroke()
@@ -1861,6 +1881,13 @@ def run_app() -> None:
             self.W, self.H = W, H
             vf = K.NSScreen.mainScreen().visibleFrame()
             rect = K.NSMakeRect(vf.origin.x + vf.size.width - W - 24, vf.origin.y + 24, W, H)
+            try:  # back to where it was left, if that spot is still on a screen
+                sx, sy = json.loads((HOME / "widget.json").read_text())
+                if any(K.NSPointInRect((sx + W / 2, sy + H / 2), scr.frame()) for scr in K.NSScreen.screens()):
+                    rect = K.NSMakeRect(sx, sy, W, H)
+            except (OSError, ValueError, TypeError):
+                pass
+            self.saved_pos = None
             p = MakeThisBiggerPanel.alloc().initWithContentRect_styleMask_backing_defer_(
                 rect, K.NSWindowStyleMaskBorderless | K.NSWindowStyleMaskNonactivatingPanel,
                 K.NSBackingStoreBuffered, False)
@@ -2013,7 +2040,7 @@ def run_app() -> None:
                                        "Show a red ring around the mouse cursor")
             if self.ringbtn.image() is None:  # older macOS without that symbol
                 self.ringbtn.setImage_(symbol("circle", 13))
-            self.ring_shown, self.ringwin, self.ringtimer, self.ringmons = None, None, None, []
+            self.ring_shown, self.ringwin, self.ringtimer, self.ringmons, self.ring_rec = None, None, None, [], None
 
             separator(150)
             self.stat = label(R(12, 158, W - 24, 15), 11, secondary)
@@ -2075,6 +2102,27 @@ def run_app() -> None:
             self.quit = icon_button(R(W - 12 - 20, H - 25, 20, 18), "power", 12, tertiary, "onQuit:",
                                     "Quit makethisbigger")
             self.quit_armed = 0.0
+
+            # menu-bar icon: the mark, grey and red while recording; its menu shows or hides the widget
+            self.statusitem = K.NSStatusBar.systemStatusBar().statusItemWithLength_(K.NSVariableStatusItemLength)
+            self.statusitem.button().setToolTip_("makethisbigger")
+            menu = K.NSMenu.alloc().init()
+            menu.setAutoenablesItems_(False)
+
+            def menu_item(title, action):
+                it = menu.addItemWithTitle_action_keyEquivalent_(title, action, "")
+                it.setTarget_(self)
+                return it
+
+            self.mi_widget = menu_item("Hide widget", "onToggleWidget:")
+            menu.addItem_(K.NSMenuItem.separatorItem())
+            self.mi_rec = menu_item("Record", "onMenuRec:")
+            self.mi_send = menu_item("Send", "onMenuSend:")
+            menu.addItem_(K.NSMenuItem.separatorItem())
+            menu_item("makethisbigger.com", "onWebsite:")
+            menu_item("Quit makethisbigger", "onMenuQuit:")
+            self.statusitem.setMenu_(menu)
+            self.status_key = None
             self.n = 0
             self.acting = None  # (button, title) while a clicked action runs: shown at once
             self.hist_cache: dict = {}  # what each history row shows, to redraw only on change
@@ -2147,6 +2195,10 @@ def run_app() -> None:
         @objc.python_method
         def syncRing(self):
             shown = cursor_ring_shown()
+            rec = bool(ctl.recording)
+            if shown and self.ringwin is not None and rec != self.ring_rec:
+                self.ring_rec = rec
+                self.ringwin.contentView().setImage_(cursor_ring_image(rec))
             if shown == self.ring_shown:
                 return
             self.ring_shown = shown
@@ -2156,6 +2208,8 @@ def run_app() -> None:
             if shown:
                 if self.ringwin is None:
                     self.ringwin = make_cursor_ring()
+                self.ring_rec = rec
+                self.ringwin.contentView().setImage_(cursor_ring_image(rec))
                 self.moveRing_(None)
                 self.ringwin.orderFrontRegardless()
                 # Follow the cursor without delay: move the ring on every mouse event (they arrive at the
@@ -2262,6 +2316,37 @@ def run_app() -> None:
             current = "branch:" + d["target"] if d["mode"] == "branch" else d["mode"]
             self.deliverpick.selectItemAtIndex_(self.deliver_items.index(current))
 
+        def onToggleWidget_(self, sender):
+            log("menu: show/hide widget", visible=bool(self.panel.isVisible()))
+            if self.panel.isVisible():
+                self.panel.orderOut_(None)
+            else:
+                self.panel.orderFrontRegardless()
+
+        def onMenuRec_(self, sender):
+            self.onRec_(self.rec)
+
+        def onMenuSend_(self, sender):
+            self.onSend_(self.send)
+
+        def onMenuQuit_(self, sender):
+            log("menu: quit", unsent=ctl.has_unsent())  # unsent content comes back as a recovered batch
+            AppHelper.callAfter(shutdown)
+
+        @objc.python_method
+        def syncStatusItem(self):
+            rec, paused, shown = bool(ctl.recording), bool(ctl.paused_with_unsent()), bool(self.panel.isVisible())
+            can_send = bool(ctl.has_unsent() and not ctl.sending)
+            key = (rec, paused, shown, can_send)
+            if key == self.status_key:
+                return
+            self.status_key = key
+            self.statusitem.button().setImage_(
+                logo_image(18, ring_rgb=(1.0, 0.118, 0.118) if rec else (0.52, 0.52, 0.54)))
+            self.mi_rec.setTitle_("Pause" if rec else "Resume" if paused else "Record")
+            self.mi_widget.setTitle_("Hide widget" if shown else "Show widget")
+            self.mi_send.setEnabled_(can_send)
+
         def onWebsite_(self, sender):
             log("ui click: website")
             subprocess.Popen(["open", "https://makethisbigger.com"])
@@ -2345,7 +2430,7 @@ def run_app() -> None:
             if self.n % 30 == 0:
                 ctl.update_screens(all_screens())
             loc = K.NSEvent.mouseLocation()
-            inw = K.NSPointInRect(loc, f)
+            inw = K.NSPointInRect(loc, f) and self.panel.isVisible()
             app = K.NSWorkspace.sharedWorkspace().frontmostApplication()
             ctl.sample(t, loc.x, loc.y, int(K.NSEvent.pressedMouseButtons()), bool(inw),
                        str(app.localizedName()) if app else "")
@@ -2353,6 +2438,13 @@ def run_app() -> None:
             self.n += 1
             if self.n % 6 and t > self.fast_until:  # 5 Hz, but 30 Hz right after a click
                 return
+            pos = (round(f.origin.x), round(f.origin.y))
+            if pos != self.saved_pos:  # remembered for the next start
+                self.saved_pos = pos
+                try:
+                    (HOME / "widget.json").write_text(json.dumps(pos))
+                except OSError:
+                    pass
             if t - self.permissions_checked > 5:
                 self.permissions_checked = t
                 problems = permission_problems()
@@ -2370,6 +2462,7 @@ def run_app() -> None:
             self.syncDeliver()
             self.syncNote()
             self.syncRing()
+            self.syncStatusItem()
             if self.n % 900 == 0:  # every 30 s; fetches at most once a minute, in the background
                 refresh_suggestions()
             if getattr(self, "edge_rec", None) != rec:
