@@ -1,0 +1,41 @@
+1
+00:00:03,000 --> 00:00:04,800
+The button here is quite small.
+
+2
+00:00:04,800 --> 00:00:06,600
+Let's make this bigger.
+
+3
+00:00:08,500 --> 00:00:10,400
+And the amounts here.
+
+4
+00:00:10,400 --> 00:00:12,500
+Let's right-align this.
+
+5
+00:00:12,500 --> 00:00:14,700
+I think that makes more sense.
+
+6
+00:00:15,950 --> 00:00:17,200
+Here, the Paid.
+
+7
+00:00:17,200 --> 00:00:19,200
+I think that's good. Being paid is good.
+
+8
+00:00:19,200 --> 00:00:22,100
+So let's make this green,
+and maybe an icon.
+
+9
+00:00:23,000 --> 00:00:23,900
+Oh, a bug.
+
+10
+00:00:24,000 --> 00:00:26,200
+Here's a typo. Let's fix this.
+
