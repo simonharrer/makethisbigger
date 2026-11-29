@@ -10,9 +10,9 @@
     <video:video>
       <video:thumbnail_loc>https://makethisbigger.com/assets/poster.jpg</video:thumbnail_loc>
       <video:title>makethisbigger demo: talk and point, Claude Code changes the code</video:title>
-      <video:description>An illustration in 51 seconds, without sound: /visual is typed in the coding agent and Record is pressed, three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.</video:description>
+      <video:description>An illustration in 47 seconds, without sound: /visual is typed in Claude Code and Record is pressed, three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.</video:description>
       <video:content_loc>https://makethisbigger.com/assets/demo.mp4</video:content_loc>
-      <video:duration>51</video:duration>
+      <video:duration>47</video:duration>
       <video:publication_date>2026-11-29</video:publication_date>
     </video:video>
     <video:video>
