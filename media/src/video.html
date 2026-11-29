@@ -150,7 +150,7 @@ const SAY = [
 ];
 const T = { hookOut: 4.6, rec: 5.2, send: 13.95, batchIn: 14.55, batchOut: 18.0, term: 18.25,
             fix: [19.6, 20.9, 22.2], pr: 23.5, vision: 25.2, card: [25.9, 28.5, 31.1], warn: 37.0, end: 43.6, total: 47.4 };
-const FILES = [["ExportButton.tsx", "bigger, now the primary action"], ["OrdersTable.tsx", "amounts right-aligned"], ["StatusBadge.tsx", "paid is green"]];
+const FILES = [["ExportButton.tsx", "bigger, same style"], ["OrdersTable.tsx", "amounts right-aligned"], ["StatusBadge.tsx", "paid is green"]];
 
 // ---------------------------------------------------------------- build
 const wave = (color, seed) => Array.from({ length: 15 }, (_, i) => `<i style="background:${color};height:${8 + Math.round(30 * Math.abs(Math.sin((i + seed) * 1.7) * Math.cos((i + seed) * .6)))}px"></i>`).join("");

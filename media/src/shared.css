@@ -59,15 +59,13 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 .app h1 { margin: 0; font: 700 60px/1 Inter; letter-spacing: -.035em; }
 .app .sub { margin-top: 14px; font: 500 24px Inter; color: #8a857d; }
 
-/* fix 1: the export button grows from an afterthought into a primary button (--fx-export 0..1) */
+/* fix 1: the export button only gets bigger; its white style stays as it is (--fx-export 0..1) */
 .app .export {
   --k: var(--fx-export, 0);
   display: inline-flex; align-items: center; justify-content: center; gap: calc(5px + 7px * var(--k));
   height: calc(30px + 36px * var(--k)); padding: 0 calc(10px + 20px * var(--k));
   border-radius: calc(7px + 8px * var(--k)); font: 600 calc(14px + 12px * var(--k)) / 1 Inter; white-space: nowrap;
-  color: color-mix(in srgb, #fff calc(var(--k) * 100%), #8a857d);
-  background: color-mix(in srgb, #1b1a18 calc(var(--k) * 100%), transparent);
-  border: 1.5px solid color-mix(in srgb, #1b1a18 calc(var(--k) * 100%), #d4cfc7);
+  color: #5f5a53; background: #fff; border: 1.5px solid #cfc9c0; box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
 }
 .app .export svg { width: calc(13px + 11px * var(--k)); height: calc(13px + 11px * var(--k)); }
 
