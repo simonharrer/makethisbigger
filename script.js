@@ -1,5 +1,5 @@
-// screenfeed's website: copy buttons, a calm video for people who prefer less motion, and the
-// visitor's own cursor wearing screenfeed's red ring, tied to the word "this" by a dotted line.
+// makethisbigger's website: copy buttons, a calm video for people who prefer less motion, and the
+// visitor's own cursor wearing makethisbigger's red ring, tied to the word "this" by a dotted line.
 (() => {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;

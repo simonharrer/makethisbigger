@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>screenfeed: “Make this bigger.”</title>
-<meta name="description" content="Talk and point at your screen. screenfeed hands Claude Code your words and the exact spot you meant, and Claude changes the code. Open source, for macOS.">
+<title>makethisbigger: “Make this bigger.”</title>
+<meta name="description" content="Talk and point at your screen. makethisbigger hands Claude Code your words and the exact spot you meant, and Claude changes the code. Open source, for macOS.">
 <link rel="canonical" href="https://makethisbigger.com/">
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0c0b0b">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="screenfeed">
+<meta property="og:site_name" content="makethisbigger">
 <meta property="og:title" content="“Make this bigger.”">
-<meta property="og:description" content="Talk and point at your screen. screenfeed hands Claude Code your words and the exact spot you meant.">
+<meta property="og:description" content="Talk and point at your screen. makethisbigger hands Claude Code your words and the exact spot you meant.">
 <meta property="og:url" content="https://makethisbigger.com/">
 <meta property="og:image" content="https://makethisbigger.com/assets/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -27,41 +27,42 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top wrap">
-  <a class="mark" href="./" aria-label="screenfeed, home"><img src="favicon.svg" alt="" width="38" height="38"><span>screenfeed</span></a>
+  <a class="mark" href="./" aria-label="makethisbigger, home"><img src="favicon.svg" alt="" width="38" height="38"><span>makethisbigger</span></a>
   <nav aria-label="Main">
     <a href="#how">How it works</a>
+    <a href="#ways">What it is for</a>
     <a href="#install">Install</a>
-    <a class="pill" href="https://github.com/simonharrer/screenfeed">GitHub</a>
+    <a class="pill" href="https://github.com/simonharrer/makethisbigger">GitHub</a>
   </nav>
 </header>
 
 <main id="main">
 
 <section class="hero wrap">
-  <h1 class="said"><span class="vh">screenfeed: </span>“Make <span class="deix" id="this">this</span> bigger.”</h1>
+  <h1 class="said"><span class="vh">makethisbigger: </span>“Make <span class="deix" id="this">this</span> bigger.”</h1>
   <div class="hero-row">
-    <p class="lede">Talk and point at your screen. <b>screenfeed</b> hands Claude Code your words and the exact spot you meant, and Claude changes the code.</p>
+    <p class="lede">Talk and point at your screen. <b>makethisbigger</b> hands Claude Code your words and the exact spot you meant, and Claude changes the code.</p>
     <div class="hero-side">
       <div class="cta">
         <a class="btn primary" href="#install">Install</a>
-        <a class="btn" href="https://github.com/simonharrer/screenfeed">View on GitHub</a>
+        <a class="btn" href="https://github.com/simonharrer/makethisbigger">View on GitHub</a>
       </div>
       <p class="facts">open source (MIT) · macOS · works with Claude Code</p>
     </div>
   </div>
   <figure class="demo">
     <video id="demo" autoplay muted loop playsinline controls preload="metadata" poster="assets/poster.jpg" width="1920" height="1080"
-           aria-label="Demo: three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.">
+           aria-label="Demo: three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request. It ends with three ways to use the tool and a warning that it is hard to go back.">
       <source src="assets/demo.mp4" type="video/mp4">
     </video>
-    <figcaption>29 seconds, no sound. An illustration: the app, batch and pull request shown are examples.</figcaption>
+    <figcaption>47 seconds, no sound. An illustration: the app, batch and pull request shown are examples.</figcaption>
   </figure>
 </section>
 
 <section class="why wrap" aria-labelledby="why-h">
   <div class="why-text">
     <h2 id="why-h">Typed, <span class="said deix">this</span> means nothing.</h2>
-    <p>Describing a screen in words is slow: the third button in the second card, next to the dropdown. Pointing takes a second. screenfeed records your voice and your cursor together, so every “this”, “here” and “these” arrives with the place you meant.</p>
+    <p>Describing a screen in words is slow: the third button in the second card, next to the dropdown. Pointing takes a second. makethisbigger records your voice and your cursor together, so every “this”, “here” and “these” arrives with the place you meant.</p>
   </div>
   <div class="chat" aria-label="Example: a typed prompt that cannot be understood">
     <div class="prompt"><span class="car" aria-hidden="true">❯</span>make <span class="q">this</span> bigger</div>
@@ -99,6 +100,34 @@
   </ol>
 </section>
 
+<section class="ways wrap" id="ways" aria-labelledby="ways-h">
+  <p class="eyebrow">What it is for</p>
+  <h2 id="ways-h">Three ways to <span class="said">work with it</span></h2>
+  <ul class="cards">
+    <li>
+      <h3>Review it together</h3>
+      <p>Go through your product in a call and improve it as you talk. Every improvement becomes its own pull request.</p>
+      <span class="chip">New PR per batch</span>
+    </li>
+    <li>
+      <h3>Build a feature together</h3>
+      <p>Discuss a new feature, decide on the go, and watch it take shape in a single feature branch.</p>
+      <span class="chip">Branch / PR: feature/checkout</span>
+    </li>
+    <li>
+      <h3>Polish it on your own</h3>
+      <p>Browse through your product and fix the small details you never reported, because describing them was too cumbersome.</p>
+      <span class="chip">fixed while you browse</span>
+    </li>
+  </ul>
+  <aside class="warning" aria-labelledby="warn-h">
+    <div class="stripe" aria-hidden="true"></div>
+    <p class="label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 22 20.5H2L12 3.5Z"/><path d="M12 10v5M12 17.8v.2"/></svg>Warning</p>
+    <h3 id="warn-h">After a day with makethisbigger, <span class="said">it is hard to go back.</span></h3>
+    <p>Describing a change in words, without being able to point at it, suddenly feels very cumbersome.</p>
+  </aside>
+</section>
+
 <section class="gets wrap" aria-labelledby="gets-h">
   <div class="gets-text">
     <h2 id="gets-h">What Claude gets</h2>
@@ -112,7 +141,7 @@
   </div>
   <figure class="file">
     <figcaption>timeline.md of batch 42, shortened</figcaption>
-<pre><code><span class="h"># Screenfeed batch 42</span>
+<pre><code><span class="h"># makethisbigger batch 42</span>
 
 - Recorded 14:02:11 to 14:02:19 (8 s recorded)
 - Screen: Studio Display, spoken language: en
@@ -142,7 +171,7 @@
   <ul class="grid">
     <li><h3>Transcribed on your Mac</h3><p>Speech goes through whisper.cpp on your own machine. No transcription service is involved.</p></li>
     <li><h3>You always see what is recorded</h3><p>The chosen display gets a green frame when ready and a pulsing red one while recording, when other displays say “Not recorded”.</p></li>
-    <li><h3>screenfeed stays out of the picture</h3><p>Its own widget, frame and badges are left out of the video, so Claude sees your app and not the recorder.</p></li>
+    <li><h3>makethisbigger stays out of the picture</h3><p>Its own widget, frame and badges are left out of the video, so Claude sees your app and not the recorder.</p></li>
     <li><h3>Keep talking while Claude works</h3><p>Send by hand, or automatically every 30 seconds to 5 minutes; automatic batches without speech are skipped. A later batch can correct an earlier one.</p></li>
     <li><h3>You choose where changes land</h3><p>A new pull request per batch, commits on main, one branch or pull request for everything, or no branch instructions.</p></li>
     <li><h3>No batch is lost</h3><p>What a quit or a crash leaves behind comes back as a recovered batch on the next start. A failed batch keeps its raw video, so it can be processed again.</p></li>
@@ -152,9 +181,9 @@
 <section class="install wrap" id="install" aria-labelledby="install-h">
   <div class="install-text">
     <h2 id="install-h">Install</h2>
-    <p>For macOS; tested on Apple Silicon. The terminal you start screenfeed from needs <b>Screen Recording</b> and <b>Microphone</b> permission (System Settings, Privacy &amp; Security).</p>
-    <p>Then ask Claude Code to <span class="said">“start screenfeed”</span> in the project you want to improve.</p>
-    <p><a class="btn" href="https://github.com/simonharrer/screenfeed#readme">Read the full README</a></p>
+    <p>For macOS; tested on Apple Silicon. The terminal you start makethisbigger from needs <b>Screen Recording</b> and <b>Microphone</b> permission (System Settings, Privacy &amp; Security).</p>
+    <p>Then ask Claude Code to <span class="said">“start makethisbigger”</span> in the project you want to improve.</p>
+    <p><a class="btn" href="https://github.com/simonharrer/makethisbigger#readme">Read the full README</a></p>
   </div>
   <div class="blocks">
     <figure class="cmd">
@@ -165,11 +194,11 @@ curl -L -o ~/.local/share/whisper-models/ggml-large-v3-turbo.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin</code></pre>
     </figure>
     <figure class="cmd">
-      <figcaption>2. screenfeed and its Claude Code skill</figcaption>
-<pre><code>git clone https://github.com/simonharrer/screenfeed.git
-ln -s "$PWD/screenfeed/screenfeed.py" ~/.local/bin/screenfeed   # any directory on your PATH
-mkdir -p ~/.claude/skills/screenfeed
-cp screenfeed/claude-skill/SKILL.md ~/.claude/skills/screenfeed/</code></pre>
+      <figcaption>2. makethisbigger and its Claude Code skill</figcaption>
+<pre><code>git clone https://github.com/simonharrer/makethisbigger.git
+ln -s "$PWD/makethisbigger/makethisbigger.py" ~/.local/bin/makethisbigger   # any directory on your PATH
+mkdir -p ~/.claude/skills/makethisbigger
+cp makethisbigger/claude-skill/SKILL.md ~/.claude/skills/makethisbigger/</code></pre>
     </figure>
   </div>
 </section>
@@ -177,9 +206,9 @@ cp screenfeed/claude-skill/SKILL.md ~/.claude/skills/screenfeed/</code></pre>
 </main>
 
 <footer class="foot wrap">
-  <a class="mark small" href="./" aria-label="screenfeed, home"><img src="favicon.svg" alt="" width="28" height="28"><span>screenfeed</span></a>
+  <a class="mark small" href="./" aria-label="makethisbigger, home"><img src="favicon.svg" alt="" width="28" height="28"><span>makethisbigger</span></a>
   <p>An independent open-source project under the MIT licence. Claude and Claude Code are trademarks of Anthropic. The page uses no cookies, analytics or third-party resources.</p>
-  <p><a href="https://github.com/simonharrer/screenfeed">github.com/simonharrer/screenfeed</a></p>
+  <p><a href="https://github.com/simonharrer/makethisbigger">github.com/simonharrer/makethisbigger</a></p>
 </footer>
 
 <script src="script.js" defer></script>
