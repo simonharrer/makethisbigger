@@ -71,8 +71,7 @@ ul, ol { padding: 0; list-style: none; }
 
 .demo { margin-top: clamp(36px, 5vw, 68px); }
 .demo video { width: 100%; border-radius: clamp(10px, 1.4vw, 18px); background: #000; box-shadow: 0 40px 120px rgba(0, 0, 0, .6), 0 0 0 1px var(--line); }
-.demo figcaption, .file figcaption, .cmd figcaption { font: 500 14px/1.4 var(--mono); color: var(--muted); }
-.demo figcaption { margin-top: 14px; text-align: center; }
+.file figcaption, .cmd figcaption { font: 500 14px/1.4 var(--mono); color: var(--muted); }
 
 /* ---------- sections ---------- */
 section { padding-block: clamp(64px, 9vw, 132px) 0; }
