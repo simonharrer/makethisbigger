@@ -9,11 +9,12 @@
 **Show Claude what you mean.** Talk while pointing at your screen with the mouse, and makethisbigger turns it
 into batches your coding agent can act on.
 
-[![A real session: talking and pointing at the example app, then the agent applies the batch](media/makethisbigger-real-session.gif)](https://makethisbigger.com/assets/real-session.mp4)
+[![A real session: talking and pointing at the example app; afterwards the agent's four changes](media/makethisbigger-real-session.gif)](https://makethisbigger.com/assets/real-session.mp4)
 
-*A real session on the [example app](example/), 55 seconds. The wait for the batch is sped up six times, the
-menu bar and Dock are cropped, and three labels are added; nothing else is edited. Click it for the version with sound. An animated
-explainer is on [makethisbigger.com](https://makethisbigger.com).*
+*A real session on the [example app](example/), 49 seconds. The talk is a screen recording; the wait for the
+batch is sped up six times. The changes at the end were recorded separately in a browser, because the example
+had left the screen before the agent was done. Menu bar and Dock are cropped and labels are added. Click it for
+the version with sound. An animated explainer is on [makethisbigger.com](https://makethisbigger.com).*
 
 Built for and tested with Claude Code; the skill also loads in other agents that read the Agent Skills format
 (Codex, Gemini CLI, opencode, …).
