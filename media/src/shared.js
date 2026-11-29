@@ -73,7 +73,7 @@ window.SF = (() => {
     return `
       <div class="widget rec">
         <div class="timer">0:00</div><div class="state">Recording</div>
-        <div class="name"><img src="../icons/favicon.svg" alt="">makethisbigger</div>
+        <div class="name"><img src="../icons/favicon.svg" alt="">/visual</div>
         <div class="btn b-rec">${icon.pause}Pause</div>
         <div class="btn b-send">${icon.plane}<span>Send</span></div>
         <div class="btn b-drop">${icon.trash}Discard</div>
@@ -95,7 +95,8 @@ window.SF = (() => {
       </div>`;
   }
 
-  const mark = `<span class="mark"><span class="glyph">${cursor}</span>makethisbigger</span>`;
+  // the tool is called /visual (what one types in a coding agent to start it); its website is makethisbigger.com
+  const mark = `<span class="mark"><span class="glyph">${cursor}</span>/visual</span>`;
 
   // Scale the fixed 1920x1080 stage to the window when opened in a browser.
   function fit(stage) {

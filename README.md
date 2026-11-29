@@ -128,7 +128,7 @@ python3 -m http.server 8770 --bind 127.0.0.1 --directory example   # then open h
 | Eye button | Show or hide the note on the recorded screen ("Ready …", "● REC …"); the coloured frame stays |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
-| Name and links | The tool's name at the top; at the bottom the build (click it to open that commit on GitHub) and makethisbigger.com |
+| Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the build (click it to open that commit on GitHub) and makethisbigger.com |
 | Power button | Quit (asks for a second click if there is unsent content) |
 | Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, records or pauses, sends, and quits |
 

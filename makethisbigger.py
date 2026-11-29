@@ -90,6 +90,7 @@ if "MAKETHISBIGGER_HOME" not in os.environ and not HOME.exists() and OLD_HOME.is
     except OSError:
         pass
 PORT = int(os.environ.get("MAKETHISBIGGER_PORT", "47811"))
+TOOL_LABEL = "/visual"  # the name the widget shows: what one types in a coding agent to start the tool
 MODEL = os.environ.get(
     "MAKETHISBIGGER_WHISPER_MODEL",
     str(Path.home() / ".local/share/whisper-models/ggml-large-v3-turbo.bin"),
@@ -1810,7 +1811,7 @@ def run_app_tk(plat) -> None:
     log("app starting", pid=os.getpid(), front_end="tkinter (experimental)")
     ctl = Controller()
     root = tk.Tk()
-    root.title("makethisbigger (experimental)")
+    root.title(f"{TOOL_LABEL} (experimental)")
     root.attributes("-topmost", True)
     root.resizable(False, False)
     bg, fg, dim = "#262423", "#f4f1ea", "#9a948b"
@@ -1828,7 +1829,7 @@ def run_app_tk(plat) -> None:
     timer.pack(side="left")
     state = text(head, 10, dim, text="")
     state.pack(side="left", padx=10)
-    text(head, 10, fg, text="makethisbigger").pack(side="right")
+    text(head, 10, fg, text=TOOL_LABEL).pack(side="right")
 
     row = tk.Frame(root, bg=bg)
     row.pack(fill="x", pady=(6, 8))
@@ -2425,9 +2426,9 @@ def run_app() -> None:
             self.compactbtn = icon_button(R(W - 12 - 18, 27, 18, 14), "chevron.up", 10, secondary, "onCompact:",
                                           "Show only the buttons")
             self.compact = None
-            # the tool's mark and name, top right
+            # the tool's mark and name, top right: what one types in a coding agent to start it
             name = label(R(0, 9, 10, 16), 12, K.NSColor.labelColor(), weight=0.3)
-            name.setStringValue_("makethisbigger")
+            name.setStringValue_(TOOL_LABEL)
             name.sizeToFit()
             nw = name.frame().size.width
             name.setFrame_(R(W - 12 - nw, 9, nw, 16))
@@ -2576,7 +2577,7 @@ def run_app() -> None:
 
             # menu-bar icon: the mark, grey and red while recording; its menu shows or hides the widget
             self.statusitem = K.NSStatusBar.systemStatusBar().statusItemWithLength_(K.NSVariableStatusItemLength)
-            self.statusitem.button().setToolTip_("makethisbigger")
+            self.statusitem.button().setToolTip_(f"{TOOL_LABEL} · makethisbigger")
             menu = K.NSMenu.alloc().init()
             menu.setAutoenablesItems_(False)
 
