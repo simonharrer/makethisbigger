@@ -84,14 +84,6 @@ section p { color: var(--soft); }
 
 .real .demo { margin-top: clamp(24px, 3.4vw, 44px); }
 
-.why { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 72px); align-items: center; }
-.why-text p { margin-top: 22px; font-size: clamp(18px, 1.6vw, 21px); max-width: 34em; }
-.chat { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: clamp(20px, 3vw, 34px); }
-.prompt { font: 500 clamp(19px, 2.2vw, 28px)/1.3 var(--mono); padding: 18px 22px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 14px; background: #0f0e0e; white-space: nowrap; overflow: hidden; }
-.prompt .car { color: var(--muted); margin-right: .7em; }
-.prompt .q { color: var(--ring); text-decoration: underline wavy var(--ring) 2px; text-underline-offset: .32em; }
-.reply { display: flex; align-items: center; gap: 14px; margin-top: 22px; padding-left: 4px; font-size: clamp(17px, 1.7vw, 22px); font-weight: 500; color: var(--soft); }
-.reply i { width: 12px; height: 12px; border-radius: 50%; background: var(--orange); flex: none; }
 
 .steps { margin-top: clamp(30px, 4vw, 56px); display: grid; gap: clamp(40px, 6vw, 88px); }
 .steps li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(24px, 4vw, 64px); align-items: center; }
@@ -158,7 +150,7 @@ pre .s { color: #ffb3a8; }
 
 @media (max-width: 900px) {
   body { font-size: 17px; }
-  .why, .gets, .install { grid-template-columns: minmax(0, 1fr); }
+  .gets, .install { grid-template-columns: minmax(0, 1fr); }
   .steps li, .steps li:nth-child(even) { grid-template-columns: minmax(0, 1fr); }
   .steps li:nth-child(even) .step-text { order: 0; }
   .grid, .cards { grid-template-columns: minmax(0, 1fr); }
