@@ -181,25 +181,22 @@
 <section class="install wrap" id="install" aria-labelledby="install-h">
   <div class="install-text">
     <h2 id="install-h">Install</h2>
-    <p>For macOS; tested on Apple Silicon. The terminal you start makethisbigger from needs <b>Screen Recording</b> and <b>Microphone</b> permission (System Settings, Privacy &amp; Security).</p>
+    <p>For macOS with <a href="https://brew.sh">Homebrew</a>; tested on Apple Silicon. makethisbigger needs <b>Screen Recording</b> and <b>Microphone</b> permission for the app your agent runs in, for example the terminal (System Settings, Privacy &amp; Security).</p>
     <p>Built for and tested with Claude Code; other agents that read the Agent Skills format load the same skill. Then ask your agent to <span class="said">“start makethisbigger”</span> in the project you want to improve.</p>
     <p><a class="btn" href="https://github.com/simonharrer/makethisbigger#readme">Read the full README</a></p>
   </div>
   <div class="blocks">
     <figure class="cmd">
-      <figcaption>1. Tools and the speech model</figcaption>
-<pre><code>brew install ffmpeg whisper-cpp uv
-mkdir -p ~/.local/share/whisper-models
-curl -L -o ~/.local/share/whisper-models/ggml-large-v3-turbo.bin \
-  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin</code></pre>
+      <figcaption>One line, in your terminal</figcaption>
+<pre><code>curl -fsSL https://makethisbigger.com/install.sh | sh</code></pre>
     </figure>
-    <figure class="cmd">
-      <figcaption>2. makethisbigger and the skill for your agent</figcaption>
-<pre><code>git clone https://github.com/simonharrer/makethisbigger.git
-ln -s "$PWD/makethisbigger/makethisbigger.py" ~/.local/bin/makethisbigger   # any directory on your PATH
-makethisbigger skill install   # Claude Code, and Codex, Gemini CLI, opencode, … via ~/.agents/skills
-makethisbigger skill           # check: installed and up to date?</code></pre>
-    </figure>
+    <ol class="does">
+      <li>installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing</li>
+      <li>downloads the speech model (about 1.6 GB, once)</li>
+      <li>puts makethisbigger in <code>~/.local/share/makethisbigger</code> and links the command into <code>~/.local/bin</code></li>
+      <li>installs the skill for your coding agent</li>
+    </ol>
+    <p class="fine"><a href="install.sh">Read the script</a> first, or follow the <a href="https://github.com/simonharrer/makethisbigger#install">steps by hand</a>. Run it again to update.</p>
   </div>
 </section>
 

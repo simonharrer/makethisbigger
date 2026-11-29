@@ -138,6 +138,10 @@ pre .s { color: #ffb3a8; }
 .install-text p { margin-top: 20px; max-width: 30em; }
 .install-text .said { font-size: 1.3em; color: var(--ink); }
 .blocks { display: grid; gap: 18px; }
+.does { counter-reset: n; display: grid; gap: 10px; padding: 4px 4px 0; }
+.does li { counter-increment: n; position: relative; padding-left: 34px; color: var(--soft); }
+.does li::before { content: counter(n); position: absolute; left: 0; top: .1em; width: 22px; height: 22px; border-radius: 50%; background: var(--ring); color: #fff; font: 800 12px/22px var(--sans); text-align: center; }
+.fine { font-size: 15.5px; color: var(--muted) !important; padding: 0 4px; }
 .copy {
   position: absolute; right: 10px; top: 8px; height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
   font: 500 13px/1 var(--mono); color: var(--soft); background: transparent; border: 1px solid var(--line);
