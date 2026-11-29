@@ -23,7 +23,7 @@
     fig.append(b);
   }
 
-  // count the first play of the filmed session (the demo above plays by itself)
+  // count the first play of the filmed session (the animated demo further down plays by itself)
   const real = document.getElementById("real");
   if (real) real.addEventListener("play", () => window.umami && umami.track("video-play", { video: "real-session" }), { once: true });
 
