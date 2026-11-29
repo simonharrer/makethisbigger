@@ -58,6 +58,6 @@ You choose in the widget: a new pull request for every batch, commits on main, o
 
 ## Media
 
-- [Demo video](https://makethisbigger.com/assets/demo.mp4): 47 seconds, an illustration without sound
+- [Demo video](https://makethisbigger.com/assets/demo.mp4): 51 seconds, an illustration without sound
 - [Real session video](https://makethisbigger.com/assets/real-session.mp4): 64 seconds with sound, on the example app
 - [Key visual](https://makethisbigger.com/assets/keyvisual.jpg)
