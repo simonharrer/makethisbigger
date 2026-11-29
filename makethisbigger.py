@@ -3287,23 +3287,26 @@ SKILL_HOMES = {  # where coding agents read personal skills from
     "agents": (Path.home() / ".agents" / "skills", "Codex, Gemini CLI, opencode and others (~/.agents/skills)",
                (".agents", ".codex", ".gemini", ".config/opencode", ".cursor")),
 }
-OLD_SKILL_NAME = "screenfeed"  # the tool's and the skill's name until November 2026
+SKILL_NAME = "visual"  # what the skill is called in a coding agent: /visual
+OLD_SKILL_NAMES = ("makethisbigger", "screenfeed")  # the skill's earlier names (until November 2026)
 
 
 def skill_status() -> list[dict]:
     """For every place a coding agent reads skills from: is the skill there, and is it this version?
-    state: "current", "outdated" (differs from this version: older, or edited), "old name" (only the skill
-    of the former name is there) or "missing". agent_found: one of the agents reading that place is set up."""
+    state: "current", "outdated" (differs from this version: older, or edited, or a skill of an earlier name
+    is still next to it), "old name" (only a skill of an earlier name is there) or "missing".
+    agent_found: one of the agents reading that place is set up."""
     want = SKILL_SOURCE.read_bytes() if SKILL_SOURCE.exists() else None
     out = []
     for key, (home, agents, marks) in SKILL_HOMES.items():
-        path, old = home / "makethisbigger" / "SKILL.md", home / OLD_SKILL_NAME
+        path = home / SKILL_NAME / "SKILL.md"
+        olds = [home / n for n in OLD_SKILL_NAMES if (home / n / "SKILL.md").exists()]
         if path.exists():
-            state = "current" if want is not None and path.read_bytes() == want else "outdated"
+            state = "current" if want is not None and path.read_bytes() == want and not olds else "outdated"
         else:
-            state = "old name" if (old / "SKILL.md").exists() else "missing"
+            state = "old name" if olds else "missing"
         out.append({"target": key, "agents": agents, "path": str(path), "state": state,
-                    "old": str(old) if (old / "SKILL.md").exists() else None,
+                    "old": str(olds[0]) if olds else None,
                     "agent_found": any((Path.home() / m).is_dir() for m in marks)})
     return out
 
@@ -3319,8 +3322,8 @@ def skill_problem() -> str | None:
 
 
 def skill_install(target: str | None = None) -> list[str]:
-    """Install or update the skill and return what was done. Without a target: wherever it (or the skill of
-    the former name) is installed, and for every agent found on this machine. A target is "claude", "agents"
+    """Install or update the skill and return what was done. Without a target: wherever it (or a skill of an
+    earlier name) is installed, and for every agent found on this machine. A target is "claude", "agents"
     or a skills folder. A copy that differs is kept in the data folder before it is replaced."""
     if not SKILL_SOURCE.exists():
         raise RuntimeError(f"{SKILL_SOURCE} is missing")
@@ -3337,19 +3340,20 @@ def skill_install(target: str | None = None) -> list[str]:
         shutil.copyfile(path, keep / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.md")
 
     for home in homes:
-        dest = home / "makethisbigger" / "SKILL.md"
+        dest = home / SKILL_NAME / "SKILL.md"
         if dest.exists() and dest.read_bytes() == SKILL_SOURCE.read_bytes():
             done.append(f"already current: {dest}")
         else:
             if dest.exists():
-                set_aside(dest, f"{home.parent.name.lstrip('.')}-makethisbigger")
+                set_aside(dest, f"{home.parent.name.lstrip('.')}-{SKILL_NAME}")
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(SKILL_SOURCE, dest)
             done.append(f"installed: {dest}")
-        old = home / OLD_SKILL_NAME
-        if (old / "SKILL.md").exists():  # the skill of the former name would start a tool that is gone
+        for old in (home / n for n in OLD_SKILL_NAMES):  # a skill of an earlier name would be a second, older copy
+            if not (old / "SKILL.md").exists():
+                continue
             if [p.name for p in old.iterdir() if p.name != ".DS_Store"] == ["SKILL.md"]:
-                set_aside(old / "SKILL.md", f"{home.parent.name.lstrip('.')}-{OLD_SKILL_NAME}")
+                set_aside(old / "SKILL.md", f"{home.parent.name.lstrip('.')}-{old.name}")
                 shutil.rmtree(old)
                 done.append(f"removed the old skill: {old} (kept in {keep})")
             else:

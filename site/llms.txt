@@ -43,7 +43,7 @@ Nothing. makethisbigger is open source under the MIT licence. You bring your own
 
 ### How do I install makethisbigger?
 
-Run one line in the terminal: curl -fsSL https://makethisbigger.com/install.sh | sh. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) and installs the skill for your coding agent. Then give Screen Recording and Microphone permission to the app your agent runs in, and ask the agent to “start makethisbigger”.
+Run one line in the terminal: curl -fsSL https://makethisbigger.com/install.sh | sh. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) and installs the skill for your coding agent. Then give Screen Recording and Microphone permission to the app your agent runs in, and type /visual in your agent.
 
 ### Where do the changes go?
 

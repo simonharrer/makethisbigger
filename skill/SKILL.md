@@ -1,9 +1,9 @@
 ---
-name: makethisbigger
-description: Iterate on a UI or app from the user's narrated screen recordings. The user talks and points with the mouse; makethisbigger cuts this into batches (transcript + frames showing where the cursor pointed) and you, the coding agent, apply the feedback. Use when the user names the tool ("makethisbigger", "start makethisbigger", or its former name "screenfeed"), wants to give feedback by showing/talking over their screen, or asks to start/stop/send/auto-send screen feedback. Not for a plain request to enlarge something ("make this bigger"): that is ordinary feedback, not a request for this tool.
+name: visual
+description: Visual input for a coding agent. Iterate on a UI or app from the user's narrated screen recordings, made with the makethisbigger tool. The user talks and points with the mouse; makethisbigger cuts this into batches (transcript + frames showing where the cursor pointed) and you, the coding agent, apply the feedback. Use when the user types /visual or asks for "visual input" or "visual mode", names the tool ("makethisbigger", "start makethisbigger", or its former name "screenfeed"), wants to give feedback by showing/talking over their screen, or asks to start/stop/send/auto-send screen feedback. Not for a plain request to enlarge something ("make this bigger"): that is ordinary feedback, not a request for this tool.
 ---
 
-# makethisbigger
+# /visual: visual input with makethisbigger
 
 `makethisbigger` (see https://github.com/simonharrer/makethisbigger) records the screen the floating widget is on,
 the microphone, and the mouse cursor. The widget has a record/pause button, **Send**, **Discard**, a display picker, auto-send (off, 30s, 1m, 2m, 5m) and a quit button.
@@ -16,11 +16,23 @@ Each sent batch becomes `~/.makethisbigger/batches/<nnnn>-<time>/timeline.md` wi
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,
 Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can do, both ways are given.
 
+## Typed `/visual`? Start right away
+
+`/visual` (or "start makethisbigger") with nothing else means: start the tool now, without asking back.
+
+1. `makethisbigger skill` (next section; update the skill if it says so).
+2. `makethisbigger launch`, run from the repository of the app the user is working on. The widget appears.
+3. Follow `makethisbigger watch` as described under "Feedback loop".
+4. Tell the user in one line: press Record, talk while pointing, press Send.
+
+Words after the command (`/visual the checkout page`) are context for the batches that follow, not a task to
+start on before the first batch arrives.
+
 ## Is this skill current?
 
 Run `makethisbigger skill` once before you start. It lists where the skill is installed (Claude Code:
 `~/.claude/skills`; Codex, Gemini CLI, opencode and others: `~/.agents/skills`) and whether each copy is this
-version: `current`, `outdated`, `old name` (the skill of the tool's former name, screenfeed) or `missing`.
+version: `current`, `outdated`, `old name` (a skill folder of an earlier name: `makethisbigger` or `screenfeed`) or `missing`.
 Exit status 0 means the skill is active and current. If a copy is `outdated` or `old name`, tell the user, run
 `makethisbigger skill install`, and read the installed `SKILL.md` again before you go on: commands may have
 changed. `makethisbigger watch` prints `MAKETHISBIGGER NOTE the installed skill is outdated` in that case, and

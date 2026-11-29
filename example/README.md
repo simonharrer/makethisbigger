@@ -8,5 +8,5 @@ thousands separator.
 python3 -m http.server 8770 --bind 127.0.0.1 --directory example
 ```
 
-Open http://127.0.0.1:8770, ask your coding agent to "start makethisbigger", press Record, and say what
+Open http://127.0.0.1:8770, type `/visual` in your coding agent, press Record, and say what
 bothers you while pointing at it. The page reloads when a file changes.

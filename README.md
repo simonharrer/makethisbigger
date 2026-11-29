@@ -34,8 +34,8 @@ below. The [installer](install.sh):
 3. puts makethisbigger in `~/.local/share/makethisbigger` and links the command into `~/.local/bin`
 4. installs the skill for your coding agent
 
-Run it again to update. Then open your coding agent in the project you want to improve and say
-**"start makethisbigger"**. Press Record, talk and point, press Send.
+Run it again to update. Then open your coding agent in the project you want to improve and type
+**`/visual`** (or say "start makethisbigger"). Press Record, talk and point, press Send.
 
 makethisbigger needs **Screen Recording** and **Microphone** permission for the app your agent runs in, for
 example the terminal (System Settings, Privacy & Security). The widget shows a banner while one is missing.
@@ -187,14 +187,15 @@ within a few seconds, need no extra permission, and keys are read by their posit
 
 ## Use with your coding agent
 
-Install the skill and ask your agent to "start makethisbigger" in the project you want to improve:
+Install the skill, called `visual`, and type `/visual` in your agent, in the project you want to improve.
+Saying "start makethisbigger" works too:
 
 ```sh
 makethisbigger skill install   # Claude Code: ~/.claude/skills · Codex, Gemini CLI, opencode, …: ~/.agents/skills
 makethisbigger skill           # check: is it installed, and is it this version?
 ```
 
-`skill install` updates every copy it finds, replaces the skill of the former name (screenfeed), and installs for
+`skill install` updates every copy it finds, replaces a skill of an earlier name (`makethisbigger`, `screenfeed`), and installs for
 the agents it finds on your machine; name a target (`claude`, `agents` or a skills folder) to choose. When a copy
 is missing or outdated, the widget shows a banner with an Update button, and `makethisbigger watch` says so.
 An agent without skill support can read `makethisbigger skill show` and follow it.
@@ -272,6 +273,9 @@ to its model provider like any other file it reads.
 The tool was called *screenfeed* until November 2026. The command, the `MAKETHISBIGGER_*` variables and the
 skill were renamed. `~/.screenfeed` is taken over as `~/.makethisbigger` on the first start (a link stays
 behind), and `makethisbigger skill install` replaces the old skill.
+
+The skill itself is called `visual` since the end of November 2026 (before: `makethisbigger`); the
+tool, its command and its website keep their name. `makethisbigger skill install` replaces the old skill folder.
 
 ## License
 
