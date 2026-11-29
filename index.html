@@ -62,7 +62,6 @@
            aria-label="Demo: /visual is typed in Claude Code and Record is pressed; three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request. It ends with three ways to use the tool and a warning that it is hard to go back.">
       <source src="assets/demo.mp4" type="video/mp4">
     </video>
-    <figcaption>47 seconds, no sound. An illustration: the app, batch and pull request shown are examples.</figcaption>
   </figure>
 </section>
 
@@ -73,7 +72,6 @@
            aria-label="A real session: /visual is typed in a coding agent and Record is pressed (recreated in a browser); remarks are spoken while pointing at an example app with the recording frame on and the batch is sent; afterwards, in a separate browser recording, the four changes appear on the page one by one, followed by the pull request page with its before and after images.">
       <source src="assets/real-session.mp4" type="video/mp4">
     </video>
-    <figcaption>64 seconds, with sound, on the example app. The talk is a screen recording; the wait for the batch is sped up six times. The start (typing <code>/visual</code>, pressing Record) is recreated in a browser. The changes and the <a href="https://github.com/simonharrer/makethisbigger/pull/1" data-umami-event="github" data-umami-event-placement="pull-request">pull request</a> at the end were recorded separately in a browser, because the example had left the screen before the agent was done; the pull request was opened from an earlier take of the same remarks and updated with this one. Menu bar and Dock are cropped and labels are added.</figcaption>
   </figure>
 </section>
 
@@ -146,37 +144,21 @@
 <section class="gets wrap" aria-labelledby="gets-h">
   <div class="gets-text">
     <h2 id="gets-h">What Claude gets</h2>
-    <p>A plain Markdown file and a few images. Nothing to integrate: Claude Code reads the batch like any other file in your project.</p>
-    <ul class="ticks">
-      <li><b>SAID</b> lines: every sentence you spoke. English and German by default; other languages can be set.</li>
-      <li><b>zoom</b> and <b>full</b> frames: where the cursor was while you said it.</li>
-      <li><b>CLICK</b> entries in between, so the way you navigated is clear.</li>
-      <li>An <b>END STATE</b> frame: what the screen looks like now.</li>
-    </ul>
+    <p>A plain Markdown file and a few images: what you said, and where the cursor was while you said it.</p>
   </div>
   <figure class="file">
-    <figcaption>timeline.md of batch 42, shortened</figcaption>
+    <figcaption>timeline.md, shortened</figcaption>
 <pre><code><span class="h"># makethisbigger batch 42</span>
 
-- Recorded 14:02:11 to 14:02:19 (8 s recorded)
-- Screen: Studio Display, spoken language: en
-- Deliver: New PR per batch
-
-<span class="h">## Timeline</span>
-
 - [0:01] <b>SAID:</b> <span class="s">"Make this button bigger."</span>
-  - point @ 0:01 · cursor at (1171, 155) pt · rested 1.6s
+  - point @ 0:01 · cursor at (1171, 155) pt
     zoom: frames/m01_zoom.jpg
     full: frames/m01_full.jpg
 - [0:04] <b>SAID:</b> <span class="s">"These should be right-aligned."</span>
-  - point @ 0:04 · cursor at (843, 377) pt · rested 1.3s
+  - point @ 0:04 · cursor at (843, 377) pt
     zoom: frames/m02_zoom.jpg
     full: frames/m02_full.jpg
-- [0:06] <b>SAID:</b> <span class="s">"And this should be green."</span>
-  - point @ 0:06 · cursor at (636, 280) pt · rested 1.5s
-    zoom: frames/m03_zoom.jpg
-    full: frames/m03_full.jpg
-- [0:08] <b>END STATE</b> (what the screen looks like now)
+- [0:08] <b>END STATE</b>
     full: frames/m04_full.jpg</code></pre>
   </figure>
 </section>
@@ -184,22 +166,13 @@
 <section class="install wrap" id="install" aria-labelledby="install-h">
   <div class="install-text">
     <h2 id="install-h">Install</h2>
-    <p>For macOS with <a href="https://brew.sh">Homebrew</a>; tested on Apple Silicon. /visual needs <b>Screen Recording</b> and <b>Microphone</b> permission for the app your agent runs in, for example the terminal (System Settings, Privacy &amp; Security).</p>
-    <p>Built for and tested with Claude Code; other agents that read the Agent Skills format load the same skill. Then type <code>/visual</code> in your agent, in the project you want to improve.</p>
-    <p><a class="btn" href="https://github.com/simonharrer/makethisbigger#readme" data-umami-event="github" data-umami-event-placement="readme">Read the full README</a></p>
+    <p>For macOS with <a href="https://brew.sh">Homebrew</a>. Run the line, then type <code>/visual</code> in Claude Code.</p>
   </div>
   <div class="blocks">
     <figure class="cmd">
-      <figcaption>One line, in your terminal</figcaption>
 <pre><code>curl -fsSL https://makethisbigger.com/install.sh | sh</code></pre>
     </figure>
-    <ol class="does">
-      <li>installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing</li>
-      <li>downloads the speech model (about 1.6 GB, once)</li>
-      <li>puts the tool in <code>~/.local/share/makethisbigger</code> and links the command into <code>~/.local/bin</code></li>
-      <li>installs the skill for your coding agent</li>
-    </ol>
-    <p class="fine"><a href="install.sh" data-umami-event="install-script">Read the script</a> first, or follow the <a href="https://github.com/simonharrer/makethisbigger#install" data-umami-event="github" data-umami-event-placement="install-by-hand">steps by hand</a>. Run it again to update. There is also an untested first <a href="https://github.com/simonharrer/makethisbigger#windows-experimental" data-umami-event="github" data-umami-event-placement="windows">Windows version</a>.</p>
+    <p class="fine"><a href="install.sh" data-umami-event="install-script">Read the script</a> or the <a href="https://github.com/simonharrer/makethisbigger#readme" data-umami-event="github" data-umami-event-placement="readme">README</a>.</p>
   </div>
 </section>
 
