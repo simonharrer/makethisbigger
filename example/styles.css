@@ -27,7 +27,7 @@ h1 { margin: 0; font-size: 54px; line-height: 1; font-weight: 700; letter-spacin
 .badge { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 17px; font-size: 16px; font-weight: 600; background: #eceae5; color: #6d675f; }
 .badge::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #a8a39b; }
 .badge.paid { background: #d5f3de; color: #0d7332; }
-.badge.paid::before { background: #1fb455; }
+.badge.paid::before { content: "✓"; width: auto; height: auto; border-radius: 0; background: none; color: #1a9a48; font-size: 15px; font-weight: 800; }
 
 .card { width: 400px; flex: none; border-radius: 20px; border: 1px solid #e4e0d9; background: #fff; padding: 26px 28px; }
 .card h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #9a948b; }
