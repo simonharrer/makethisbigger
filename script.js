@@ -1,4 +1,4 @@
-// makethisbigger's website: copy buttons, click counting, and a calm video for people who prefer less motion.
+// visual-mode's website: copy buttons, click counting, and a calm video for people who prefer less motion.
 (() => {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 

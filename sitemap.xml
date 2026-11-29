@@ -3,23 +3,23 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
         xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
-    <loc>https://makethisbigger.com/</loc>
+    <loc>https://visual-mode.com/</loc>
     <lastmod>2026-11-29</lastmod>
-    <image:image><image:loc>https://makethisbigger.com/assets/keyvisual.jpg</image:loc></image:image>
-    <image:image><image:loc>https://makethisbigger.com/assets/social-card.jpg</image:loc></image:image>
+    <image:image><image:loc>https://visual-mode.com/assets/keyvisual.jpg</image:loc></image:image>
+    <image:image><image:loc>https://visual-mode.com/assets/social-card.jpg</image:loc></image:image>
     <video:video>
-      <video:thumbnail_loc>https://makethisbigger.com/assets/poster.jpg</video:thumbnail_loc>
+      <video:thumbnail_loc>https://visual-mode.com/assets/poster.jpg</video:thumbnail_loc>
       <video:title>/visual demo: talk and point, Claude Code changes the code</video:title>
       <video:description>An illustration in 47 seconds, without sound: /visual is typed in Claude Code and Record is pressed, three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.</video:description>
-      <video:content_loc>https://makethisbigger.com/assets/demo.mp4</video:content_loc>
+      <video:content_loc>https://visual-mode.com/assets/demo.mp4</video:content_loc>
       <video:duration>47</video:duration>
       <video:publication_date>2026-11-29</video:publication_date>
     </video:video>
     <video:video>
-      <video:thumbnail_loc>https://makethisbigger.com/assets/real-session-poster.jpg</video:thumbnail_loc>
+      <video:thumbnail_loc>https://visual-mode.com/assets/real-session-poster.jpg</video:thumbnail_loc>
       <video:title>A real /visual session on an example app</video:title>
       <video:description>64 seconds with sound: /visual is typed in a coding agent and Record is pressed, remarks are spoken while pointing at an example app and the batch is sent; then the four changes and the pull request with before and after images are shown.</video:description>
-      <video:content_loc>https://makethisbigger.com/assets/real-session.mp4</video:content_loc>
+      <video:content_loc>https://visual-mode.com/assets/real-session.mp4</video:content_loc>
       <video:duration>64</video:duration>
       <video:publication_date>2026-11-29</video:publication_date>
     </video:video>

@@ -1,5 +1,5 @@
-# makethisbigger.com: everything may be crawled, by search engines and by AI assistants alike.
+# visual-mode.com: everything may be crawled, by search engines and by AI assistants alike.
 User-agent: *
 Allow: /
 
-Sitemap: https://makethisbigger.com/sitemap.xml
+Sitemap: https://visual-mode.com/sitemap.xml
