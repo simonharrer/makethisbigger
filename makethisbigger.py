@@ -2,9 +2,9 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "pyobjc-framework-Cocoa",
-#   "pyobjc-framework-Quartz",
-#   "pyobjc-framework-AVFoundation",
+#   "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
+#   "pyobjc-framework-Quartz; sys_platform == 'darwin'",
+#   "pyobjc-framework-AVFoundation; sys_platform == 'darwin'",
 #   "pillow",
 # ]
 # ///
@@ -102,7 +102,8 @@ KEEP_VIDEO = os.environ.get("MAKETHISBIGGER_KEEP_VIDEO") == "1"
 MAX_MOMENTS = int(os.environ.get("MAKETHISBIGGER_MAX_MOMENTS", "24"))
 # The watch ends after this many seconds with no screen picked and nothing unsent (see cmd_watch).
 WATCH_IDLE_EXIT = int(os.environ.get("MAKETHISBIGGER_WATCH_IDLE_EXIT", "600"))
-FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+WINDOWS = sys.platform == "win32"  # experimental: see run_app_tk and WindowsPlatform
+FFMPEG = shutil.which("ffmpeg") or ("ffmpeg" if WINDOWS else "/opt/homebrew/bin/ffmpeg")
 
 
 def build_info() -> str:
@@ -141,8 +142,8 @@ def build_url() -> str:
 
 BUILD = build_info()
 BUILD_URL = build_url()
-FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
-WHISPER = shutil.which("whisper-cli") or "/opt/homebrew/bin/whisper-cli"
+FFPROBE = shutil.which("ffprobe") or ("ffprobe" if WINDOWS else "/opt/homebrew/bin/ffprobe")
+WHISPER = shutil.which("whisper-cli") or ("whisper-cli" if WINDOWS else "/opt/homebrew/bin/whisper-cli")
 AUTO_STEPS = [0, 30, 60, 120, 300]
 CHUNK_SECONDS = 2  # the recorder writes chunks this long; a batch cut waits at most this for its last one
 STALL_SECONDS = 8.0  # recorder captured no frame for this long while recording: the watchdog replaces it
@@ -155,7 +156,7 @@ RAW = HOME / "raw"
 CONSUMED = RAW / "consumed_until"
 # Screen capture: "sck" (ScreenCaptureKit through the mtbcapture helper, which leaves makethisbigger's own widget,
 # frame and badges out of the picture) or "avfoundation" (ffmpeg alone; records whatever is on screen).
-CAPTURE = os.environ.get("MAKETHISBIGGER_CAPTURE", "sck")
+CAPTURE = "gdigrab" if WINDOWS else os.environ.get("MAKETHISBIGGER_CAPTURE", "sck")
 SCK_SOURCE = Path(os.path.realpath(__file__)).parent / "mtbcapture.swift"
 SCK_BINARY = HOME / "bin" / "mtbcapture"
 SCK = {"ready": False, "failed": None}  # failed: why the helper cannot be used (then: avfoundation)
@@ -239,8 +240,36 @@ def _log_uncaught(args: threading.ExceptHookArgs) -> None:
 # --------------------------------------------------------------------------------------------
 
 
+WINDOWS_AUDIO = {"at": 0.0, "names": []}
+
+
+def windows_audio_devices() -> list[str]:
+    """Experimental (Windows): the DirectShow audio inputs ffmpeg lists. Asked at most every 10 s."""
+    if now() - WINDOWS_AUDIO["at"] < 10:
+        return WINDOWS_AUDIO["names"]
+    names: list[str] = []
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+                           capture_output=True, text=True, errors="replace", timeout=10)
+        in_audio = False
+        for line in r.stderr.splitlines():
+            if "DirectShow audio devices" in line:
+                in_audio = True
+            elif "DirectShow video devices" in line:
+                in_audio = False
+            m = re.search(r'"([^"]+)"', line)
+            if m and "Alternative name" not in line and (in_audio or "(audio)" in line) and m.group(1) not in names:
+                names.append(m.group(1))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    WINDOWS_AUDIO.update(at=now(), names=names)
+    return names
+
+
 def audio_devices() -> list[str]:
-    """The names of the microphones and other audio inputs macOS offers."""
+    """The names of the microphones and other audio inputs the system offers."""
+    if WINDOWS:
+        return windows_audio_devices()
     try:
         import AVFoundation as AV
 
@@ -251,6 +280,8 @@ def audio_devices() -> list[str]:
 
 def system_audio_device() -> str:
     """The system's default input, or "none"."""
+    if WINDOWS:  # DirectShow names no default: the first input stands in for it
+        return (windows_audio_devices() or ["none"])[0]
     try:
         import AVFoundation as AV
 
@@ -308,7 +339,7 @@ def write_consumed(t: float) -> None:
 
 def ensure_sck() -> None:
     """Build the mtbcapture helper when it is missing or older than its source (about 25 s, once)."""
-    if CAPTURE != "sck":
+    if CAPTURE != "sck" or WINDOWS:
         return
     try:
         if not SCK_SOURCE.exists():
@@ -338,6 +369,12 @@ def permission_problems() -> list[dict]:
     Microphone permission (granted to the app makethisbigger was started from, e.g. the terminal), or a
     ScreenCaptureKit helper that cannot capture."""
     problems = []
+    if WINDOWS:  # no permission system to ask; only the skill check applies
+        try:
+            skill = skill_problem()
+        except OSError:
+            skill = None
+        return [{"kind": "skill", "text": skill}] if skill else []
     try:
         import Quartz
 
@@ -417,7 +454,36 @@ class Recorder:
         r.stopped_at = ch[-1]["end"] if ch else r.started_at
         return r
 
+    def start_windows(self) -> None:
+        """Experimental (Windows): ffmpeg's gdigrab for the display and DirectShow for the microphone.
+        makethisbigger's own window is asked to stay out of captures (see WindowsPlatform)."""
+        x, y, w, h = self.screen["pixels"]
+        cmd = [FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostats", "-y",
+               "-f", "gdigrab", "-framerate", str(FPS), "-draw_mouse", "1",
+               "-offset_x", str(x), "-offset_y", str(y), "-video_size", f"{w}x{h}", "-i", "desktop"]
+        if self.audio != "none":
+            cmd += ["-f", "dshow", "-i", f"audio={self.audio}"]
+        cmd += ["-vf", f"fps={FPS},scale='min(3840,trunc(iw/2)*2)':-2", "-c:v", "libx264", "-preset", "veryfast",
+                "-pix_fmt", "yuv420p", "-b:v", "5M", "-g", str(FPS * CHUNK_SECONDS)]
+        if self.audio != "none":
+            cmd += ["-c:a", "aac", "-b:a", "96k", "-ac", "1"]
+        cmd += [
+            "-f", "segment", "-segment_time", str(CHUNK_SECONDS), "-segment_format", "matroska",
+            "-reset_timestamps", "1", "-segment_list", str(self.dir / "chunks.csv"),
+            "-segment_list_type", "csv", "-segment_list_flags", "+live",
+            str(self.dir / "chunk-%05d.mkv"),
+            "-progress", str(self.dir / "progress.txt"), "-stats_period", "1",
+        ]
+        self.capture = "gdigrab"
+        self.started_at = self.grew_at = now()
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                     stderr=(self.dir / "ffmpeg.log").open("w"))
+        log("recorder start", rec=self.name, pid=self.proc.pid, capture="gdigrab", size=f"{w}x{h}",
+            screen=f"{self.screen['index']}:{self.screen.get('label', '')}", audio=self.audio)
+
     def start(self) -> None:
+        if WINDOWS:
+            return self.start_windows()
         if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] and self.screen.get("id") is not None:
             return self.start_sck()
         cmd = [
@@ -1089,7 +1155,7 @@ class Controller:
             "overlay_note": overlay_note_shown(),
             "audio": default_audio_device(),
             "cursor_ring": cursor_ring_shown(),
-            "capture": (self.rec.capture if self.rec else
+            "capture": (self.rec.capture if self.rec else "gdigrab" if WINDOWS else
                         ("sck" if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] else "avfoundation")),
             "capture_problem": SCK["failed"],
             "permission_problems": [p["text"] for p in self.permission_problems],
@@ -1663,7 +1729,339 @@ def process_batch(job: dict, d: Path) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
+class WindowsPlatform:
+    """Experimental: what the front end needs from Windows, through ctypes. Written without a Windows
+    machine at hand; treat every call here as untested."""
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        self.ct, self.wt, self.user32 = ctypes, wintypes, ctypes.windll.user32
+        try:  # physical pixels everywhere: cursor, monitors and gdigrab then agree
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:  # noqa: BLE001
+            try:
+                self.user32.SetProcessDPIAware()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def screens(self) -> list[dict]:
+        ct, wt = self.ct, self.wt
+
+        class MonitorInfo(ct.Structure):
+            _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD),
+                        ("szDevice", wt.WCHAR * 32)]
+
+        found: list[dict] = []
+
+        def each(monitor, dc, rect, data):
+            info = MonitorInfo()
+            info.cbSize = ct.sizeof(info)
+            self.user32.GetMonitorInfoW(ct.c_void_p(monitor), ct.byref(info))
+            r = info.rcMonitor
+            w, h, n = r.right - r.left, r.bottom - r.top, len(found) + 1
+            found.append({
+                "id": n, "index": n - 1, "pixels": (r.left, r.top, w, h),
+                # as on macOS: y grows upwards, so the cursor's y is stored negated (see run_app_tk)
+                "frame": (r.left, -r.bottom, w, h), "scale": 1.0, "name": str(info.szDevice),
+                "label": f"Display {n}" + (" (main)" if info.dwFlags & 1 else ""), "size": f"{w}×{h}"})
+            return 1
+
+        proc = ct.WINFUNCTYPE(ct.c_int, ct.c_void_p, ct.c_void_p, ct.POINTER(wt.RECT), ct.c_void_p)(each)
+        self.user32.EnumDisplayMonitors(None, None, proc, 0)
+        return found
+
+    def cursor(self) -> tuple[int, int, int]:
+        """x, y from the top-left of the main display, and the pressed buttons (1 = left, 2 = right)."""
+        p = self.wt.POINT()
+        self.user32.GetCursorPos(self.ct.byref(p))
+        buttons = (1 if self.user32.GetAsyncKeyState(0x01) & 0x8000 else 0) | (
+            2 if self.user32.GetAsyncKeyState(0x02) & 0x8000 else 0)
+        return p.x, p.y, buttons
+
+    def foreground_app(self) -> str:
+        buf = self.ct.create_unicode_buffer(256)
+        self.user32.GetWindowTextW(self.user32.GetForegroundWindow(), buf, 256)
+        return buf.value.rsplit(" - ", 1)[-1].strip()
+
+    def keep_out_of_captures(self, root) -> None:
+        """Ask Windows to leave the window out of screen captures (Windows 10 2004 and later)."""
+        try:
+            hwnd = self.user32.GetParent(root.winfo_id()) or root.winfo_id()
+            self.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+        except Exception as e:  # noqa: BLE001
+            log("window stays in captures", error=repr(e))
+
+    def open(self, url: str) -> None:
+        os.startfile(url)  # noqa: S606
+
+
+def run_app_tk(plat) -> None:
+    """Experimental front end for Windows, in tkinter: the same recorder, batches and local API as on macOS
+    behind a plain window. It has the timer, record/pause, send, discard and the four pickers; it has no
+    frame around the screen, no cursor ring, no menu-bar icon, no shortcuts and no compact mode.
+    plat: the platform's screens(), cursor(), foreground_app(), keep_out_of_captures() and open()."""
+    import tkinter as tk
+    from tkinter import ttk
+
+    HOME.mkdir(parents=True, exist_ok=True)
+    threading.excepthook = _log_uncaught
+    log("app starting", pid=os.getpid(), front_end="tkinter (experimental)")
+    ctl = Controller()
+    root = tk.Tk()
+    root.title("makethisbigger (experimental)")
+    root.attributes("-topmost", True)
+    root.resizable(False, False)
+    bg, fg, dim = "#262423", "#f4f1ea", "#9a948b"
+    root.configure(bg=bg, padx=12, pady=10)
+
+    def text(parent, size=10, color=fg, **kw):
+        return tk.Label(parent, bg=bg, fg=color, font=("Segoe UI", size), anchor="w", **kw)
+
+    def act(fn, *a, **k):  # recorder calls can take a moment: never on the window's own thread
+        threading.Thread(target=fn, args=a, kwargs=k, daemon=True).start()
+
+    head = tk.Frame(root, bg=bg)
+    head.pack(fill="x")
+    timer = text(head, 22, dim, text="0:00")
+    timer.pack(side="left")
+    state = text(head, 10, dim, text="")
+    state.pack(side="left", padx=10)
+    text(head, 10, fg, text="makethisbigger").pack(side="right")
+
+    row = tk.Frame(root, bg=bg)
+    row.pack(fill="x", pady=(6, 8))
+    rec = tk.Button(row, text="Record", width=11, command=lambda: act(ctl.toggle))
+    send = tk.Button(row, text="Send", width=11, command=lambda: act(ctl.send, manual=True))
+    drop = tk.Button(row, text="Discard", width=11, command=lambda: act(ctl.discard))
+    for b in (rec, send, drop):
+        b.pack(side="left", padx=(0, 6))
+
+    def picker(label):
+        line = tk.Frame(root, bg=bg)
+        line.pack(fill="x", pady=1)
+        text(line, 9, dim, text=label, width=11).pack(side="left")
+        box = ttk.Combobox(line, state="readonly", width=34)
+        box.pack(side="left", fill="x", expand=True)
+        return box
+
+    screen_box, auto_box, deliver_box, mic_box = picker("Display"), picker("Auto-send"), picker("Deliver"), picker("Microphone")
+    auto_titles = {0: "Off", 30: "Every 30 s", 60: "Every minute", 120: "Every 2 min", 300: "Every 5 min"}
+    auto_box["values"] = [auto_titles[k] for k in AUTO_STEPS]
+    deliver_modes = [("pr", "New PR per batch (from main)"), ("main", "Commit to main"), ("none", "No branch instructions")]
+    lists = {"screens": None, "mics": None}
+
+    def on_screen(_):
+        i = screen_box.current()
+        act(ctl.select_screen, "none" if i <= 0 else str(i))
+
+    def on_auto(_):
+        act(ctl.set_auto, AUTO_STEPS[max(auto_box.current(), 0)])
+
+    def on_deliver(_):
+        i = deliver_box.current()
+        if 0 <= i < len(deliver_modes):
+            set_config("deliver", deliver_modes[i][0])
+
+    def on_mic(_):
+        i, names = mic_box.current(), lists["mics"] or []
+        set_config("audio", "" if i <= 0 else "none" if i > len(names) else names[i - 1])
+
+    for box, fn in ((screen_box, on_screen), (auto_box, on_auto), (deliver_box, on_deliver), (mic_box, on_mic)):
+        box.bind("<<ComboboxSelected>>", fn)
+
+    status = text(root, 9, dim, text="")
+    status.pack(fill="x", pady=(8, 0))
+    message = text(root, 9, fg, text="", wraplength=330, justify="left")
+    message.pack(fill="x")
+    text(root, 8, dim, text="SENT TO YOUR AGENT").pack(fill="x", pady=(8, 0))
+    history = [text(root, 9, dim, text="") for _ in range(4)]
+    for h in history:
+        h.pack(fill="x")
+    foot = tk.Frame(root, bg=bg)
+    foot.pack(fill="x", pady=(8, 0))
+    build = text(foot, 8, dim, text=BUILD + " · experimental on Windows", cursor="hand2")
+    build.pack(side="left")
+    build.bind("<Button-1>", lambda _: plat.open(BUILD_URL))
+
+    def shutdown():
+        ctl.shutdown()
+        root.destroy()
+
+    tk.Button(foot, text="Quit", command=shutdown).pack(side="right")
+    root.protocol("WM_DELETE_WINDOW", shutdown)
+
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), api_handler(ctl, lambda: root.after(0, shutdown)))
+    except OSError:
+        print(f"makethisbigger already running on port {PORT}", file=sys.stderr)
+        sys.exit(1)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    ctl.update_screens(plat.screens())
+    start_id = ctl.screens[0]["id"] if ctl.screens else None
+    try:  # the last picked screen, if it is still there
+        saved = json.loads((HOME / "state.json").read_text())
+        if "screen_id" in saved and (saved["screen_id"] is None or any(x["id"] == saved["screen_id"] for x in ctl.screens)):
+            start_id = saved["screen_id"]
+    except (OSError, ValueError):
+        pass
+    ctl.screen = next((x for x in ctl.screens if x["id"] == start_id), None)
+    root.update_idletasks()
+    plat.keep_out_of_captures(root)
+    ticks = {"n": 0, "error_at": 0.0}
+
+    def refresh():
+        recording, paused = bool(ctl.recording), bool(ctl.paused_with_unsent())
+        timer.config(text=fmt_dur(ctl.unsent_seconds()), fg="#ff453a" if recording else "#ff9f0a" if paused else dim)
+        state.config(text="Sending…" if ctl.sending else "Recording" if recording else
+                     "Paused · not sent yet" if paused else "Ready to record" if ctl.screen else "Pick a display")
+        rec.config(text="Pause" if recording else "Resume" if paused else "Record",
+                   state="normal" if (recording or ctl.screen) else "disabled")
+        can_send = ctl.has_unsent() and not ctl.sending
+        send.config(state="normal" if can_send else "disabled")
+        drop.config(state="normal" if can_send else "disabled")
+        if ticks["n"] % 30 == 0:
+            ctl.update_screens(plat.screens())
+        labels = [x["label"] for x in ctl.screens]
+        if labels != lists["screens"]:
+            lists["screens"] = labels
+            screen_box["values"] = ["No display"] + [f"{x['label']} ({x['size']})" for x in ctl.screens]
+        chosen = next((i for i, x in enumerate(ctl.screens, 1) if ctl.screen and x["id"] == ctl.screen["id"]), 0)
+        if screen_box.current() != chosen:
+            screen_box.current(chosen)
+        want = AUTO_STEPS.index(ctl.auto) if ctl.auto in AUTO_STEPS else 0
+        if auto_box.current() != want:
+            auto_box.current(want)
+        mode = deliver_mode()
+        titles = [t for _, t in deliver_modes] + ([f"Branch / PR: {mode.get('target')}"] if mode["mode"] == "branch" else [])
+        if list(deliver_box["values"]) != titles:
+            deliver_box["values"] = titles
+        want = next((i for i, (k, _) in enumerate(deliver_modes) if k == mode["mode"]), len(titles) - 1)
+        if deliver_box.current() != want:
+            deliver_box.current(want)
+        if ticks["n"] % 90 == 0 or lists["mics"] is None:
+            names = audio_devices()
+            if names != lists["mics"]:
+                lists["mics"] = names
+                mic_box["values"] = [f"System input ({system_audio_device()})"] + names + ["No microphone"]
+        picked, names = str(config_value("audio") or ""), lists["mics"] or []
+        want = len(names) + 1 if picked == "none" else names.index(picked) + 1 if picked in names else 0
+        if mic_box.current() != want:
+            mic_box.current(want)
+        quiet = ctl.status in ("Ready",) or ctl.status.startswith(("Will record", "Recording "))
+        status.config(text="" if quiet else ctl.status)
+        message.config(text=f"{fmt_ago(ctl.claude_msg_at)} · {ctl.claude_msg}" if ctl.claude_msg
+                       else "Waiting for your first batch", fg=fg if ctl.claude_msg else dim)
+        shown = list(ctl.history)[:4]
+        for i, line in enumerate(history):
+            if i >= len(shown):
+                line.config(text="Nothing sent yet" if i == 0 else "")
+                continue
+            h, st = shown[i], shown[i]["state"]
+            what = (st[2:].replace("Claude · ", "").replace("agent · ", "") if st.startswith("→") else
+                    "processing…" if st.startswith("processing") else
+                    "skipped, nothing said" if st.startswith("skipped") else "failed")
+            line.config(text=f"{fmt_ago(h['sent_at'])}   #{h['batch']}   {fmt_dur(h['seconds'])}   {what}")
+
+    def tick():
+        t = now()
+        ctl.ui_tick_at = t
+        try:
+            x, y, buttons = plat.cursor()
+            wx, wy, ww, wh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
+            ctl.widget_frame = (wx, -(wy + wh), ww, wh)
+            inside = wx <= x <= wx + ww and wy <= y <= wy + wh
+            ctl.sample(t, x, -y, buttons, inside, plat.foreground_app())
+            ctl.tick()
+            if ticks["n"] % 6 == 0:
+                refresh()
+            ticks["n"] += 1
+        except Exception as e:  # noqa: BLE001
+            if t - ticks["error_at"] > 10:
+                ticks["error_at"] = t
+                log_exc("ui refresh failed (window keeps running)", e)
+        root.after(33, tick)
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: root.after(0, shutdown))
+    print(f"makethisbigger running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
+    log("app started", pid=os.getpid(), build=BUILD, screen=ctl.screen and ctl.screen["label"],
+        audio=default_audio_device())
+    tick()
+    root.mainloop()
+
+
+def api_handler(ctl, quit_soon):
+    """The local HTTP API the command line talks to, for whichever front end runs the app.
+    quit_soon: ends the app from its own main thread."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def reply(self, obj, code=200):
+            body = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/status":
+                return self.reply(ctl.state())
+            if path == "/screens":
+                sel = ctl.screen and ctl.screen["id"]
+                return self.reply({"ok": True, "screens": [
+                    {"n": i, "label": x["label"], "size": x["size"], "id": x["id"], "selected": x["id"] == sel}
+                    for i, x in enumerate(ctl.screens, 1)]})
+            self.reply({"ok": False, "error": "not found"}, 404)
+
+        def do_POST(self):
+            u = urllib.parse.urlparse(self.path)
+            q = urllib.parse.parse_qs(u.query)
+            n = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(n).decode("utf-8", "replace") if n else ""
+            log("api", path=self.path, body=body[:200])
+            try:
+                if u.path == "/screen":
+                    return self.reply(ctl.select_screen(q.get("which", [""])[0]))
+                if u.path == "/start":
+                    return self.reply(ctl.start())
+                if u.path == "/discard":
+                    return self.reply(ctl.discard())
+                if u.path == "/stop":
+                    return self.reply(ctl.stop())
+                if u.path == "/toggle":
+                    return self.reply(ctl.toggle())
+                if u.path == "/send":
+                    return self.reply(ctl.send(manual=True))
+                if u.path == "/retry":
+                    return self.reply(ctl.retry(int(q.get("batch", ["0"])[0])))
+                if u.path == "/auto":
+                    return self.reply(ctl.set_auto(int(q.get("seconds", ["0"])[0])))
+                if u.path == "/say":
+                    ctl.claude_msg = body.strip()
+                    ctl.claude_msg_at = now()
+                    return self.reply({"ok": True})
+                if u.path == "/quit":
+                    self.reply({"ok": True})
+                    quit_soon()
+                    return
+            except Exception as e:  # noqa: BLE001
+                log_exc("api request failed", e, path=self.path)
+                return self.reply({"ok": False, "error": str(e)}, 500)
+            self.reply({"ok": False, "error": "not found"}, 404)
+
+    return Handler
+
+
 def run_app() -> None:
+    if WINDOWS:
+        return run_app_tk(WindowsPlatform())
     import AppKit as K
     import objc
     import Quartz
@@ -2723,64 +3121,7 @@ def run_app() -> None:
         ctl.shutdown()
         K.NSApp.terminate_(None)
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def reply(self, obj, code=200):
-            body = json.dumps(obj, ensure_ascii=False).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def do_GET(self):
-            path = urllib.parse.urlparse(self.path).path
-            if path == "/status":
-                return self.reply(ctl.state())
-            if path == "/screens":
-                sel = ctl.screen and ctl.screen["id"]
-                return self.reply({"ok": True, "screens": [
-                    {"n": i, "label": x["label"], "size": x["size"], "id": x["id"], "selected": x["id"] == sel}
-                    for i, x in enumerate(ctl.screens, 1)]})
-            self.reply({"ok": False, "error": "not found"}, 404)
-
-        def do_POST(self):
-            u = urllib.parse.urlparse(self.path)
-            q = urllib.parse.parse_qs(u.query)
-            n = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(n).decode("utf-8", "replace") if n else ""
-            log("api", path=self.path, body=body[:200])
-            try:
-                if u.path == "/screen":
-                    return self.reply(ctl.select_screen(q.get("which", [""])[0]))
-                if u.path == "/start":
-                    return self.reply(ctl.start())
-                if u.path == "/discard":
-                    return self.reply(ctl.discard())
-                if u.path == "/stop":
-                    return self.reply(ctl.stop())
-                if u.path == "/toggle":
-                    return self.reply(ctl.toggle())
-                if u.path == "/send":
-                    return self.reply(ctl.send(manual=True))
-                if u.path == "/retry":
-                    return self.reply(ctl.retry(int(q.get("batch", ["0"])[0])))
-                if u.path == "/auto":
-                    return self.reply(ctl.set_auto(int(q.get("seconds", ["0"])[0])))
-                if u.path == "/say":
-                    ctl.claude_msg = body.strip()
-                    ctl.claude_msg_at = now()
-                    return self.reply({"ok": True})
-                if u.path == "/quit":
-                    self.reply({"ok": True})
-                    AppHelper.callAfter(shutdown)
-                    return
-            except Exception as e:  # noqa: BLE001
-                log_exc("api request failed", e, path=self.path)
-                return self.reply({"ok": False, "error": str(e)}, 500)
-            self.reply({"ok": False, "error": "not found"}, 404)
+    Handler = api_handler(ctl, lambda: AppHelper.callAfter(shutdown))
 
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
@@ -3052,8 +3393,10 @@ def cmd_launch() -> None:
         return
     HOME.mkdir(parents=True, exist_ok=True)
     log = (HOME / "app.log").open("a")
+    detach = ({"creationflags": 0x00000008 | 0x00000200} if WINDOWS  # detached, own process group
+              else {"start_new_session": True})
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "app"], stdout=log, stderr=log,
-                     stdin=subprocess.DEVNULL, start_new_session=True)
+                     stdin=subprocess.DEVNULL, **detach)
     for _ in range(100):
         if running():
             break

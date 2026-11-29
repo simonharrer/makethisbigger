@@ -24,7 +24,8 @@ Built for and tested with Claude Code; the skill also loads in other agents that
 curl -fsSL https://makethisbigger.com/install.sh | sh
 ```
 
-For macOS with [Homebrew](https://brew.sh) (tested on Apple Silicon). The [installer](install.sh):
+For macOS with [Homebrew](https://brew.sh) (tested on Apple Silicon); for Windows see the experimental notes
+below. The [installer](install.sh):
 
 1. installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing
 2. downloads the speech model (about 1.6 GB, once)
@@ -54,6 +55,27 @@ makethisbigger skill install
 Python dependencies (PyObjC, Pillow) are installed by `uv` on first run.
 
 </details>
+
+## Windows (experimental)
+
+There is a first Windows version. It was written without a Windows machine at hand and has not been run on
+one, so expect rough edges and please report what breaks.
+
+- **What it has:** a plain window with the timer, Record/Pause, Send, Discard and the pickers for display,
+  auto-send, deliver mode and microphone; the same batches, command line and skill as on macOS.
+- **What it lacks:** the frame around the recorded display, the ring around the cursor, the menu-bar icon,
+  shortcuts and compact mode.
+- **How it records:** ffmpeg's `gdigrab` for the display and DirectShow for the microphone. The window asks
+  Windows to leave it out of captures (Windows 10 version 2004 or later).
+
+You need `ffmpeg`, `uv`, `git` and whisper.cpp's `whisper-cli` on your PATH, and the speech model at
+`%USERPROFILE%\.local\share\whisper-models\ggml-large-v3-turbo.bin` (or set `MAKETHISBIGGER_WHISPER_MODEL`). Then:
+
+```
+git clone https://github.com/simonharrer/makethisbigger.git
+uv run makethisbigger\makethisbigger.py skill install
+uv run makethisbigger\makethisbigger.py launch
+```
 
 ## How it works
 
