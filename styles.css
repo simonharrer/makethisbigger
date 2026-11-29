@@ -82,6 +82,8 @@ h2 .said { font-size: 1.18em; letter-spacing: -.01em; }
 h3 { font: 650 clamp(21px, 2vw, 26px)/1.2 var(--sans); letter-spacing: -.025em; }
 section p { color: var(--soft); }
 
+.real .demo { margin-top: clamp(24px, 3.4vw, 44px); }
+
 .why { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 72px); align-items: center; }
 .why-text p { margin-top: 22px; font-size: clamp(18px, 1.6vw, 21px); max-width: 34em; }
 .chat { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: clamp(20px, 3vw, 34px); }
