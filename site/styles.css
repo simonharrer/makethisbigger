@@ -156,15 +156,6 @@ pre .s { color: #ffb3a8; }
 .foot { margin-top: clamp(72px, 10vw, 140px); padding-block: 34px 56px; border-top: 1px solid var(--line); display: grid; gap: 14px; font-size: 15px; color: var(--muted); }
 .foot p { max-width: 60em; }
 
-/* ---------- the visitor's own cursor gets makethisbigger's ring; a dotted line ties "this" to it ---------- */
-.cursor-ring {
-  position: fixed; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; pointer-events: none; z-index: 30;
-  border: 5px solid var(--ring); box-shadow: 0 0 0 2.5px #fff, 0 8px 26px rgba(255, 38, 38, .3); opacity: 0; transition: opacity .25s;
-}
-.wire { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 29; opacity: 0; transition: opacity .3s; }
-.wire path { fill: none; stroke: var(--ring); stroke-width: 4.5; stroke-linecap: round; stroke-dasharray: 1 13; }
-.wire circle { fill: var(--ring); }
-
 @media (max-width: 900px) {
   body { font-size: 17px; }
   .why, .gets, .install { grid-template-columns: minmax(0, 1fr); }
