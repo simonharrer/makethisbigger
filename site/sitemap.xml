@@ -9,7 +9,7 @@
     <image:image><image:loc>https://makethisbigger.com/assets/social-card.jpg</image:loc></image:image>
     <video:video>
       <video:thumbnail_loc>https://makethisbigger.com/assets/poster.jpg</video:thumbnail_loc>
-      <video:title>makethisbigger demo: talk and point, Claude Code changes the code</video:title>
+      <video:title>/visual demo: talk and point, Claude Code changes the code</video:title>
       <video:description>An illustration in 47 seconds, without sound: /visual is typed in Claude Code and Record is pressed, three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.</video:description>
       <video:content_loc>https://makethisbigger.com/assets/demo.mp4</video:content_loc>
       <video:duration>47</video:duration>
@@ -17,7 +17,7 @@
     </video:video>
     <video:video>
       <video:thumbnail_loc>https://makethisbigger.com/assets/real-session-poster.jpg</video:thumbnail_loc>
-      <video:title>A real makethisbigger session on an example app</video:title>
+      <video:title>A real /visual session on an example app</video:title>
       <video:description>64 seconds with sound: /visual is typed in a coding agent and Record is pressed, remarks are spoken while pointing at an example app and the batch is sent; then the four changes and the pull request with before and after images are shown.</video:description>
       <video:content_loc>https://makethisbigger.com/assets/real-session.mp4</video:content_loc>
       <video:duration>64</video:duration>

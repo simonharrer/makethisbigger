@@ -1,17 +1,18 @@
-# makethisbigger
+# /visual
 
-> makethisbigger is a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your screen, your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code.
+> /visual is a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your screen, your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code.
 
 - Website: https://makethisbigger.com/
 - Source code: https://github.com/simonharrer/makethisbigger (MIT licence)
 - Install on macOS: `curl -fsSL https://makethisbigger.com/install.sh | sh`
-- Formerly called screenfeed (renamed in November 2026).
+- Also known as makethisbigger (its command and its website); formerly screenfeed.
 
 ## How it works
 
-1. Talk and point: press Record, talk, and point with the mouse. A small floating widget records the screen you pick, your microphone and the cursor.
-2. Send: each batch becomes a folder with a `timeline.md`: what you said, transcribed locally with whisper.cpp, and for every sentence the moment the cursor rested or clicked, as a zoomed crop and a full frame with a red ring around the cursor.
-3. The agent changes the code: Claude Code watches for new batches, reads them, and changes the code of whatever you were showing.
+1. Type /visual: in Claude Code, or another coding agent that has the skill, type /visual in the project you want to improve. The agent starts the tool, and a small floating widget appears.
+2. Talk and point: press Record, talk, and point with the mouse. The widget records the screen you pick, your microphone and the cursor.
+3. Send: each batch becomes a folder with a `timeline.md`: what you said, transcribed locally with whisper.cpp, and for every sentence the moment the cursor rested or clicked, as a zoomed crop and a full frame with a red ring around the cursor.
+4. The agent changes the code: Claude Code watches for new batches, reads them, and changes the code of whatever you were showing.
 
 ## Three ways to work with it
 
@@ -23,11 +24,11 @@
 
 ### How is it different from typing a prompt or pasting a screenshot?
 
-A typed prompt has to describe the place in words, and a screenshot shows a whole screen without saying which part you mean. makethisbigger pairs every spoken sentence with the spot where the cursor rested or clicked at that moment, marked with a red ring, so words like “this” and “here” are clear. You keep talking and pointing instead of writing.
+A typed prompt has to describe the place in words, and a screenshot shows a whole screen without saying which part you mean. /visual pairs every spoken sentence with the spot where the cursor rested or clicked at that moment, marked with a red ring, so words like “this” and “here” are clear. You keep talking and pointing instead of writing.
 
 ### Which coding agents does it work with?
 
-makethisbigger is built for and tested with Claude Code. The skill that tells the agent how to read a batch uses the Agent Skills format, so other agents that read this format, such as Codex, Gemini CLI and opencode, load the same skill.
+/visual is built for and tested with Claude Code. The skill that tells the agent how to read a batch uses the Agent Skills format, so other agents that read this format, such as Codex, Gemini CLI and opencode, load the same skill.
 
 ### Does my recording leave my computer?
 
@@ -39,9 +40,9 @@ macOS, installed with Homebrew and tested on Apple Silicon. A first Windows vers
 
 ### What does it cost?
 
-Nothing. makethisbigger is open source under the MIT licence. You bring your own coding agent, such as Claude Code.
+Nothing. /visual is open source under the MIT licence. You bring your own coding agent, such as Claude Code.
 
-### How do I install makethisbigger?
+### How do I install /visual?
 
 Run one line in the terminal: curl -fsSL https://makethisbigger.com/install.sh | sh. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) and installs the skill for your coding agent. Then give Screen Recording and Microphone permission to the app your agent runs in, and type /visual in your agent.
 
