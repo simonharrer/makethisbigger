@@ -156,3 +156,8 @@ pre .s { color: #ffb3a8; }
 }
 @media (min-width: 901px) and (max-width: 1100px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+@media (max-width: 600px) {
+  .steps .step-text { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-items: center; }
+  .steps .n { margin-bottom: 0; width: 40px; height: 40px; font-size: 19px; }
+  .steps p { grid-column: 1 / -1; margin-top: 14px; }
+}
