@@ -1,0 +1,63 @@
+# makethisbigger
+
+> makethisbigger is a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your screen, your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code.
+
+- Website: https://makethisbigger.com/
+- Source code: https://github.com/simonharrer/makethisbigger (MIT licence)
+- Install on macOS: `curl -fsSL https://makethisbigger.com/install.sh | sh`
+- Formerly called screenfeed (renamed in November 2026).
+
+## How it works
+
+1. Talk and point: press Record, talk, and point with the mouse. A small floating widget records the screen you pick, your microphone and the cursor.
+2. Send: each batch becomes a folder with a `timeline.md`: what you said, transcribed locally with whisper.cpp, and for every sentence the moment the cursor rested or clicked, as a zoomed crop and a full frame with a red ring around the cursor.
+3. The agent changes the code: Claude Code watches for new batches, reads them, and changes the code of whatever you were showing.
+
+## Three ways to work with it
+
+- Review it together: go through your product in a call and improve it as you talk. Every improvement becomes its own pull request.
+- Build a feature together: discuss a new feature, decide on the go, and watch it take shape in a single feature branch.
+- Polish it on your own: browse through your product and fix the small details you never reported, because describing them was too cumbersome.
+
+## Questions and answers
+
+### How is it different from typing a prompt or pasting a screenshot?
+
+A typed prompt has to describe the place in words, and a screenshot shows a whole screen without saying which part you mean. makethisbigger pairs every spoken sentence with the spot where the cursor rested or clicked at that moment, marked with a red ring, so words like “this” and “here” are clear. You keep talking and pointing instead of writing.
+
+### Which coding agents does it work with?
+
+makethisbigger is built for and tested with Claude Code. The skill that tells the agent how to read a batch uses the Agent Skills format, so other agents that read this format, such as Codex, Gemini CLI and opencode, load the same skill.
+
+### Does my recording leave my computer?
+
+Speech is transcribed on your Mac with whisper.cpp, in English and German by default; no transcription service is involved. The raw video is deleted once a batch is processed. The batches, with transcript and frames, stay in ~/.makethisbigger until you delete them. What your coding agent reads from a batch is sent to its model provider, like any other file it reads.
+
+### Which platforms does it run on?
+
+macOS, installed with Homebrew and tested on Apple Silicon. A first Windows version is marked experimental: it has not been tested on Windows yet. Linux is not supported.
+
+### What does it cost?
+
+Nothing. makethisbigger is open source under the MIT licence. You bring your own coding agent, such as Claude Code.
+
+### How do I install makethisbigger?
+
+Run one line in the terminal: curl -fsSL https://makethisbigger.com/install.sh | sh. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) and installs the skill for your coding agent. Then give Screen Recording and Microphone permission to the app your agent runs in, and ask the agent to “start makethisbigger”.
+
+### Where do the changes go?
+
+You choose in the widget: a new pull request for every batch, commits on main, one branch or pull request for everything, or no branch instructions at all. In the last case the agent follows what you say and the rules of your repository.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/simonharrer/makethisbigger/main/README.md): install, the widget, the command line, keyboard shortcuts, configuration, Windows (experimental)
+- [Agent skill](https://raw.githubusercontent.com/simonharrer/makethisbigger/main/skill/SKILL.md): how a coding agent reads a batch and delivers the changes
+- [Install script](https://makethisbigger.com/install.sh): what the one-line install runs
+- [Example app](https://github.com/simonharrer/makethisbigger/tree/main/example): a small page with deliberate flaws to try the tool on
+
+## Media
+
+- [Demo video](https://makethisbigger.com/assets/demo.mp4): 47 seconds, an illustration without sound
+- [Real session video](https://makethisbigger.com/assets/real-session.mp4): 58 seconds with sound, on the example app
+- [Key visual](https://makethisbigger.com/assets/keyvisual.jpg)

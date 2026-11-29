@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>makethisbigger: “Make this bigger.”</title>
-<meta name="description" content="Talk and point at your screen. makethisbigger hands Claude Code your words and the exact spot you meant, and Claude changes the code. Open source, for macOS.">
+<title>makethisbigger: talk and point at your screen for Claude Code</title>
+<meta name="description" content="Talk and point at your screen. makethisbigger hands Claude Code your words and the exact spot you meant, and Claude changes the code. Free, open source, for macOS.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="author" content="Simon Harrer">
 <link rel="canonical" href="https://makethisbigger.com/">
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -12,16 +14,27 @@
 <meta name="theme-color" content="#0c0b0b">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="makethisbigger">
-<meta property="og:title" content="“Make this bigger.”">
-<meta property="og:description" content="Talk and point at your screen. makethisbigger hands Claude Code your words and the exact spot you meant.">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="makethisbigger: talk and point, and your coding agent changes the code">
+<meta property="og:description" content="It records your screen, voice and cursor, so every “this” and “here” arrives with the place you meant. Free and open source, for Claude Code and other coding agents.">
 <meta property="og:url" content="https://makethisbigger.com/">
-<meta property="og:image" content="https://makethisbigger.com/assets/og.jpg">
+<meta property="og:image" content="https://makethisbigger.com/assets/social-card.jpg">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="“Make this bigger.” in large letters. A dotted red line leads from the word “this” to a small Export CSV button, where the mouse cursor sits inside a red ring.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="makethisbigger: talk and point, and your coding agent changes the code">
+<meta name="twitter:description" content="It records your screen, voice and cursor, so every “this” and “here” arrives with the place you meant. Free and open source, for Claude Code and other coding agents.">
+<meta name="twitter:image" content="https://makethisbigger.com/assets/social-card.jpg">
+<meta name="twitter:image:alt" content="“Make this bigger.” in large letters. A dotted red line leads from the word “this” to a small Export CSV button, where the mouse cursor sits inside a red ring.">
+<!-- Structured data. The questions repeat the "Questions and answers" section below: change both together. -->
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://makethisbigger.com/#website","url":"https://makethisbigger.com/","name":"makethisbigger","inLanguage":"en","description":"Talk and point at your screen. makethisbigger hands Claude Code your words and the exact spot you meant, and Claude changes the code. Free, open source, for macOS."},{"@type":"SoftwareApplication","@id":"https://makethisbigger.com/#software","name":"makethisbigger","alternateName":"screenfeed","description":"makethisbigger is a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your screen, your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code.","url":"https://makethisbigger.com/","applicationCategory":"DeveloperApplication","operatingSystem":"macOS","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","downloadUrl":"https://github.com/simonharrer/makethisbigger","installUrl":"https://makethisbigger.com/#install","image":"https://makethisbigger.com/assets/social-card.jpg","screenshot":"https://makethisbigger.com/assets/keyvisual.jpg","sameAs":["https://github.com/simonharrer/makethisbigger"],"author":{"@type":"Person","name":"Simon Harrer","url":"https://github.com/simonharrer"}},{"@type":"VideoObject","@id":"https://makethisbigger.com/#demo","name":"makethisbigger demo: talk and point, Claude Code changes the code","description":"An illustration in 47 seconds, without sound: three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.","thumbnailUrl":"https://makethisbigger.com/assets/poster.jpg","contentUrl":"https://makethisbigger.com/assets/demo.mp4","uploadDate":"2026-11-29","duration":"PT47S"},{"@type":"VideoObject","@id":"https://makethisbigger.com/#real-session","name":"A real makethisbigger session on an example app","description":"58 seconds with sound: remarks are spoken while pointing at an example app and the batch is sent; then the four changes and the pull request with before and after images are shown.","thumbnailUrl":"https://makethisbigger.com/assets/real-session-poster.jpg","contentUrl":"https://makethisbigger.com/assets/real-session.mp4","uploadDate":"2026-11-29","duration":"PT58S"},{"@type":"FAQPage","@id":"https://makethisbigger.com/#faq","mainEntity":[{"@type":"Question","name":"What is makethisbigger?","acceptedAnswer":{"@type":"Answer","text":"makethisbigger is a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your screen, your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code."}},{"@type":"Question","name":"How is it different from typing a prompt or pasting a screenshot?","acceptedAnswer":{"@type":"Answer","text":"A typed prompt has to describe the place in words, and a screenshot shows a whole screen without saying which part you mean. makethisbigger pairs every spoken sentence with the spot where the cursor rested or clicked at that moment, marked with a red ring, so words like “this” and “here” are clear. You keep talking and pointing instead of writing."}},{"@type":"Question","name":"Which coding agents does it work with?","acceptedAnswer":{"@type":"Answer","text":"makethisbigger is built for and tested with Claude Code. The skill that tells the agent how to read a batch uses the Agent Skills format, so other agents that read this format, such as Codex, Gemini CLI and opencode, load the same skill."}},{"@type":"Question","name":"Does my recording leave my computer?","acceptedAnswer":{"@type":"Answer","text":"Speech is transcribed on your Mac with whisper.cpp, in English and German by default; no transcription service is involved. The raw video is deleted once a batch is processed. The batches, with transcript and frames, stay in ~/.makethisbigger until you delete them. What your coding agent reads from a batch is sent to its model provider, like any other file it reads."}},{"@type":"Question","name":"Which platforms does it run on?","acceptedAnswer":{"@type":"Answer","text":"macOS, installed with Homebrew and tested on Apple Silicon. A first Windows version is marked experimental: it has not been tested on Windows yet. Linux is not supported."}},{"@type":"Question","name":"What does it cost?","acceptedAnswer":{"@type":"Answer","text":"Nothing. makethisbigger is open source under the MIT licence. You bring your own coding agent, such as Claude Code."}},{"@type":"Question","name":"How do I install makethisbigger?","acceptedAnswer":{"@type":"Answer","text":"Run one line in the terminal: curl -fsSL https://makethisbigger.com/install.sh | sh. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) and installs the skill for your coding agent. Then give Screen Recording and Microphone permission to the app your agent runs in, and ask the agent to “start makethisbigger”."}},{"@type":"Question","name":"Where do the changes go?","acceptedAnswer":{"@type":"Answer","text":"You choose in the widget: a new pull request for every batch, commits on main, one branch or pull request for everything, or no branch instructions at all. In the last case the agent follows what you say and the rules of your repository."}}]}]}</script>
 <link rel="preload" href="assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
+<!-- Visits are counted with Umami: no cookies, and only on the real domain. -->
+<script defer src="https://cloud.umami.is/script.js" data-website-id="f9e2ac70-46d7-4293-8c31-76a94aecc902" data-domains="makethisbigger.com,www.makethisbigger.com"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -32,7 +45,8 @@
     <a href="#how">How it works</a>
     <a href="#ways">What it is for</a>
     <a href="#install">Install</a>
-    <a class="pill" href="https://github.com/simonharrer/makethisbigger">GitHub</a>
+    <a href="#faq">Questions</a>
+    <a class="pill" href="https://github.com/simonharrer/makethisbigger" data-umami-event="github" data-umami-event-placement="nav">GitHub</a>
   </nav>
 </header>
 
@@ -44,8 +58,8 @@
     <p class="lede">Talk and point at your screen. <b>makethisbigger</b> hands Claude Code your words and the exact spot you meant, and Claude changes the code.</p>
     <div class="hero-side">
       <div class="cta">
-        <a class="btn primary" href="#install">Install</a>
-        <a class="btn" href="https://github.com/simonharrer/makethisbigger">View on GitHub</a>
+        <a class="btn primary" href="#install" data-umami-event="install-cta">Install</a>
+        <a class="btn" href="https://github.com/simonharrer/makethisbigger" data-umami-event="github" data-umami-event-placement="hero">View on GitHub</a>
       </div>
       <p class="facts">open source (MIT) · macOS, Windows experimental · for Claude Code and other coding agents</p>
     </div>
@@ -62,11 +76,11 @@
 <section class="real wrap" aria-labelledby="real-h">
   <h2 id="real-h">A real session</h2>
   <figure class="demo">
-    <video controls playsinline preload="metadata" poster="assets/real-session-poster.jpg" width="1920" height="986"
+    <video id="real" controls playsinline preload="metadata" poster="assets/real-session-poster.jpg" width="1920" height="986"
            aria-label="A real session: remarks are spoken while pointing at an example app with the recording frame on and the batch is sent; afterwards, in a separate browser recording, the four changes appear on the page one by one, followed by the pull request page with its before and after images.">
       <source src="assets/real-session.mp4" type="video/mp4">
     </video>
-    <figcaption>58 seconds, with sound, on the example app. The talk is a screen recording; the wait for the batch is sped up six times. The changes and the <a href="https://github.com/simonharrer/makethisbigger/pull/1">pull request</a> at the end were recorded separately in a browser, because the example had left the screen before the agent was done; the pull request was opened from an earlier take of the same remarks and updated with this one. Menu bar and Dock are cropped and labels are added.</figcaption>
+    <figcaption>58 seconds, with sound, on the example app. The talk is a screen recording; the wait for the batch is sped up six times. The changes and the <a href="https://github.com/simonharrer/makethisbigger/pull/1" data-umami-event="github" data-umami-event-placement="pull-request">pull request</a> at the end were recorded separately in a browser, because the example had left the screen before the agent was done; the pull request was opened from an earlier take of the same remarks and updated with this one. Menu bar and Dock are cropped and labels are added.</figcaption>
   </figure>
 </section>
 
@@ -194,7 +208,7 @@
     <h2 id="install-h">Install</h2>
     <p>For macOS with <a href="https://brew.sh">Homebrew</a>; tested on Apple Silicon. makethisbigger needs <b>Screen Recording</b> and <b>Microphone</b> permission for the app your agent runs in, for example the terminal (System Settings, Privacy &amp; Security).</p>
     <p>Built for and tested with Claude Code; other agents that read the Agent Skills format load the same skill. Then ask your agent to <span class="said">“start makethisbigger”</span> in the project you want to improve.</p>
-    <p><a class="btn" href="https://github.com/simonharrer/makethisbigger#readme">Read the full README</a></p>
+    <p><a class="btn" href="https://github.com/simonharrer/makethisbigger#readme" data-umami-event="github" data-umami-event-placement="readme">Read the full README</a></p>
   </div>
   <div class="blocks">
     <figure class="cmd">
@@ -207,16 +221,30 @@
       <li>puts makethisbigger in <code>~/.local/share/makethisbigger</code> and links the command into <code>~/.local/bin</code></li>
       <li>installs the skill for your coding agent</li>
     </ol>
-    <p class="fine"><a href="install.sh">Read the script</a> first, or follow the <a href="https://github.com/simonharrer/makethisbigger#install">steps by hand</a>. Run it again to update. There is also an untested first <a href="https://github.com/simonharrer/makethisbigger#windows-experimental">Windows version</a>.</p>
+    <p class="fine"><a href="install.sh" data-umami-event="install-script">Read the script</a> first, or follow the <a href="https://github.com/simonharrer/makethisbigger#install" data-umami-event="github" data-umami-event-placement="install-by-hand">steps by hand</a>. Run it again to update. There is also an untested first <a href="https://github.com/simonharrer/makethisbigger#windows-experimental" data-umami-event="github" data-umami-event-placement="windows">Windows version</a>.</p>
   </div>
+</section>
+
+<section class="faq wrap" id="faq" aria-labelledby="faq-h">
+  <h2 id="faq-h">Questions and answers</h2>
+  <ul class="grid">
+    <li><h3>What is makethisbigger?</h3><p>makethisbigger is a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your screen, your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code.</p></li>
+    <li><h3>How is it different from typing a prompt or pasting a screenshot?</h3><p>A typed prompt has to describe the place in words, and a screenshot shows a whole screen without saying which part you mean. makethisbigger pairs every spoken sentence with the spot where the cursor rested or clicked at that moment, marked with a red ring, so words like “this” and “here” are clear. You keep talking and pointing instead of writing.</p></li>
+    <li><h3>Which coding agents does it work with?</h3><p>makethisbigger is built for and tested with Claude Code. The skill that tells the agent how to read a batch uses the Agent Skills format, so other agents that read this format, such as Codex, Gemini CLI and opencode, load the same skill.</p></li>
+    <li><h3>Does my recording leave my computer?</h3><p>Speech is transcribed on your Mac with whisper.cpp, in English and German by default; no transcription service is involved. The raw video is deleted once a batch is processed. The batches, with transcript and frames, stay in <code>~/.makethisbigger</code> until you delete them. What your coding agent reads from a batch is sent to its model provider, like any other file it reads.</p></li>
+    <li><h3>Which platforms does it run on?</h3><p>macOS, installed with Homebrew and tested on Apple Silicon. A first Windows version is marked experimental: it has not been tested on Windows yet. Linux is not supported.</p></li>
+    <li><h3>What does it cost?</h3><p>Nothing. makethisbigger is open source under the MIT licence. You bring your own coding agent, such as Claude Code.</p></li>
+    <li><h3>How do I install makethisbigger?</h3><p>Run one line in the terminal: <code>curl -fsSL https://makethisbigger.com/install.sh | sh</code>. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) and installs the skill for your coding agent. Then give Screen Recording and Microphone permission to the app your agent runs in, and ask the agent to “start makethisbigger”.</p></li>
+    <li><h3>Where do the changes go?</h3><p>You choose in the widget: a new pull request for every batch, commits on main, one branch or pull request for everything, or no branch instructions at all. In the last case the agent follows what you say and the rules of your repository.</p></li>
+  </ul>
 </section>
 
 </main>
 
 <footer class="foot wrap">
   <a class="mark small" href="./" aria-label="makethisbigger, home"><img src="favicon.svg" alt="" width="28" height="28"><span>makethisbigger</span></a>
-  <p>An independent open-source project under the MIT licence. Claude and Claude Code are trademarks of Anthropic. The page uses no cookies, analytics or third-party resources.</p>
-  <p><a href="https://github.com/simonharrer/makethisbigger">github.com/simonharrer/makethisbigger</a></p>
+  <p>An independent open-source project under the MIT licence. Claude and Claude Code are trademarks of Anthropic. This page sets no cookies. Visits are counted with <a href="https://umami.is">Umami</a>, without cookies and without profiles of single visitors; its script is the only thing loaded from another server.</p>
+  <p><a href="https://github.com/simonharrer/makethisbigger" data-umami-event="github" data-umami-event-placement="footer">github.com/simonharrer/makethisbigger</a></p>
 </footer>
 
 <script src="script.js" defer></script>

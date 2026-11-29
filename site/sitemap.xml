@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url>
+    <loc>https://makethisbigger.com/</loc>
+    <lastmod>2026-11-29</lastmod>
+    <image:image><image:loc>https://makethisbigger.com/assets/keyvisual.jpg</image:loc></image:image>
+    <image:image><image:loc>https://makethisbigger.com/assets/social-card.jpg</image:loc></image:image>
+    <video:video>
+      <video:thumbnail_loc>https://makethisbigger.com/assets/poster.jpg</video:thumbnail_loc>
+      <video:title>makethisbigger demo: talk and point, Claude Code changes the code</video:title>
+      <video:description>An illustration in 47 seconds, without sound: three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.</video:description>
+      <video:content_loc>https://makethisbigger.com/assets/demo.mp4</video:content_loc>
+      <video:duration>47</video:duration>
+      <video:publication_date>2026-11-29</video:publication_date>
+    </video:video>
+    <video:video>
+      <video:thumbnail_loc>https://makethisbigger.com/assets/real-session-poster.jpg</video:thumbnail_loc>
+      <video:title>A real makethisbigger session on an example app</video:title>
+      <video:description>58 seconds with sound: remarks are spoken while pointing at an example app and the batch is sent; then the four changes and the pull request with before and after images are shown.</video:description>
+      <video:content_loc>https://makethisbigger.com/assets/real-session.mp4</video:content_loc>
+      <video:duration>58</video:duration>
+      <video:publication_date>2026-11-29</video:publication_date>
+    </video:video>
+  </url>
+</urlset>
