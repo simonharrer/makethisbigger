@@ -69,7 +69,7 @@ cat <<EOF
 
 makethisbigger is installed.
 
-  1. Open your coding agent in the project you want to improve and say: start makethisbigger
+  1. Open your coding agent in the project you want to improve and type: /visual
   2. Press Record, talk and point, press Send.
 
 The first recording asks for Screen Recording and Microphone permission for the app your agent runs in
