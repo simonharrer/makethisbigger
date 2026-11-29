@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>makethisbigger demo video</title>
+<link rel="icon" href="../icons/favicon.svg">
+<link rel="stylesheet" href="shared.css">
+<style>
+  #world, #hook, #end { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  #world { transform-origin: 50% 50%; }
+  #pins, #pulses { position: absolute; left: 0; top: 0; }
+  #pulses { z-index: 1; } #pins { z-index: 6; }
+  #scrim { position: absolute; inset: 0; background: #0a0909; opacity: 0; z-index: 2; }
+  #world > .widget { z-index: 3; } #caption, #batch, #explain, #term { z-index: 4; }
+  #ring { z-index: 5; } .click { z-index: 6; } #cursor { z-index: 7; } .recframe, .recbadge { z-index: 8; }
+  .pulse { position: absolute; left: 0; top: 0; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 6px solid var(--done); opacity: 0; }
+  .click { position: absolute; left: 0; top: 0; width: 80px; height: 80px; margin: -40px 0 0 -40px; border-radius: 50%; background: rgba(255, 255, 255, .55); opacity: 0; }
+
+  /* what the user says, as a subtitle */
+  #caption {
+    position: absolute; left: 750px; bottom: 62px; height: 112px; padding: 0 48px 0 36px; border-radius: 28px;
+    background: rgba(14, 13, 12, .92); display: flex; align-items: center; gap: 30px; white-space: nowrap;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .1); color: #fff; font-size: 68px; opacity: 0;
+  }
+  #caption .wave { display: flex; align-items: center; gap: 6px; height: 64px; }
+  #caption .wave i { width: 7px; border-radius: 4px; background: var(--rec); }
+  #caption .line { display: none; }
+  #caption .w { display: inline-block; margin-right: .22em; }
+  #caption .w:last-child { margin-right: 0; }
+
+  /* the batch: timeline.md */
+  #batch {
+    position: absolute; left: 100px; top: 138px; width: 1290px; height: 790px; border-radius: 22px; background: #151413;
+    border: 1px solid rgba(255, 255, 255, .13); box-shadow: 0 40px 120px rgba(0, 0, 0, .7); overflow: hidden;
+    font-family: var(--mono); opacity: 0; transform-origin: 100% 100%;
+  }
+  #batch .tab { height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 21px; color: var(--muted); }
+  #batch .tab b { color: var(--ink); font-weight: 600; }
+  #batch h3 { margin: 30px 36px 0; font: 700 32px/1 var(--mono); color: var(--ink); }
+  #batch .meta { margin: 16px 36px 22px; font-size: 20px; color: var(--muted); }
+  #batch .row { display: flex; align-items: center; gap: 28px; margin: 0 36px; height: 188px; border-top: 1px dashed rgba(255, 255, 255, .13); }
+  #batch .row .pin { position: static; margin: 0; flex: none; }
+  #batch .row .txt { flex: 1; min-width: 0; }
+  #batch .row .ts { font-size: 21px; color: var(--muted); }
+  #batch .row .ts b { color: #c9c3b9; font-weight: 600; }
+  #batch .row .q { margin-top: 10px; font-size: 56px; line-height: 1; color: #fff; white-space: nowrap; }
+  #batch .crop { position: relative; width: 380px; height: 156px; border-radius: 14px; overflow: hidden; flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .2); }
+  #batch .crop .inner { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  #batch .crop .ring { left: 190px; top: 78px; transform: scale(.82); }
+  #batch .crop .cursor { left: 190px; top: 78px; }
+  #batch .crop .zl { position: absolute; left: 10px; top: 8px; font: 600 15px var(--mono); color: #fff; background: rgba(0, 0, 0, .6); padding: 3px 8px; border-radius: 6px; }
+
+  #explain { position: absolute; left: 1436px; top: 150px; width: 430px; opacity: 0; }
+  #explain .eb { font: 600 20px var(--mono); letter-spacing: .08em; color: var(--ring); }
+  #explain .h { margin-top: 20px; font: 650 54px/1.06 Inter; letter-spacing: -.035em; color: var(--ink); }
+  #explain .h .said { font-size: 66px; letter-spacing: -.01em; }
+  #explain .s { margin-top: 26px; font: 500 24px/1.35 Inter; color: #aaa49b; }
+
+  /* Claude Code at work */
+  #term {
+    position: absolute; left: 100px; top: 764px; width: 1290px; height: 288px; border-radius: 18px; background: #131211;
+    border: 1px solid rgba(255, 255, 255, .15); box-shadow: 0 30px 90px rgba(0, 0, 0, .65); overflow: hidden;
+    font-family: var(--mono); opacity: 0;
+  }
+  #term .tbar { height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 18px; font-size: 19px; color: var(--muted); border-bottom: 1px solid rgba(255, 255, 255, .07); }
+  #term .tbar i { width: 12px; height: 12px; border-radius: 50%; background: #3a3836; }
+  #term .tbar span { margin-left: 10px; }
+  #term .ln { height: 48px; display: flex; align-items: center; gap: 16px; padding: 0 26px; font-size: 26px; color: #e9e5dd; white-space: nowrap; opacity: 0; }
+  #term .ln .d { width: 13px; height: 13px; border-radius: 50%; background: var(--orange); flex: none; }
+  #term .ln .n { width: 30px; height: 30px; border-radius: 50%; background: var(--done); color: #fff; font: 800 17px/1 Inter; display: grid; place-items: center; flex: none; margin-left: -8px; margin-right: -8px; }
+  #term .ln .f { color: #fff; font-weight: 600; width: 310px; }
+  #term .ln .c { color: #aaa49b; }
+  #term .ln.ok { color: #5fe08c; font-weight: 600; }
+  #term .ln.ok .d { background: var(--done); }
+
+  /* hook */
+  #hook, #end { background: radial-gradient(1000px 560px at 50% 42%, #1c1917 0%, var(--bg) 100%); }
+  #hook .prompt {
+    position: absolute; left: 410px; top: 398px; width: 1100px; height: 124px; border-radius: 22px;
+    border: 1.5px solid rgba(255, 255, 255, .17); background: #141312; display: flex; align-items: center; padding: 0 40px;
+    font: 500 48px var(--mono); color: var(--ink); white-space: pre;
+  }
+  #hook .car { color: var(--muted); margin-right: 26px; }
+  #hook #caret { width: 4px; height: 56px; background: var(--ink); margin-left: 6px; }
+  #hook .tw.q { color: var(--ring); text-decoration: underline wavy var(--ring) 3px; text-underline-offset: 13px; }
+  #hook .reply { position: absolute; left: 414px; top: 572px; display: flex; align-items: center; gap: 22px; font: 500 42px Inter; color: #cfc9bf; letter-spacing: -.012em; }
+  #hook .reply b { width: 18px; height: 18px; border-radius: 50%; background: var(--orange); }
+  #hook .h1 { position: absolute; left: 0; right: 0; top: 318px; text-align: center; font: 650 100px/1 Inter; letter-spacing: -.04em; opacity: 0; }
+  #hook .h2 { position: absolute; left: 0; right: 0; top: 446px; text-align: center; font-size: 220px; line-height: 1; color: var(--ring); opacity: 0; }
+
+  /* what it is for: three ways to work */
+  #vision, #warn { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0;
+    background: radial-gradient(1000px 560px at 50% 42%, #1c1917 0%, var(--bg) 100%); }
+  #vision .v-eb { position: absolute; left: 110px; top: 96px; font: 600 22px var(--mono); letter-spacing: .1em; color: var(--ring); }
+  #vision .v-h { position: absolute; left: 106px; top: 136px; font: 650 84px/1 Inter; letter-spacing: -.045em; }
+  #vision .v-h .said { font-size: 104px; letter-spacing: -.012em; }
+  .v-card { position: absolute; top: 300px; width: 546px; height: 660px; border-radius: 26px; background: #151413; border: 1px solid rgba(255, 255, 255, .13); padding: 30px 34px; opacity: 0; }
+  .v-art { height: 216px; border-radius: 16px; background: #0f0e0e; border: 1px solid rgba(255, 255, 255, .08); position: relative; overflow: hidden; }
+  .v-t { margin-top: 30px; font: 650 44px/1.05 Inter; letter-spacing: -.035em; }
+  .v-b { margin-top: 16px; font: 500 28px/1.32 Inter; letter-spacing: -.012em; color: #bdb7ad; }
+  .v-chip { position: absolute; left: 34px; bottom: 30px; height: 44px; padding: 0 16px; border-radius: 10px; display: flex; align-items: center; gap: 10px; background: rgba(255, 255, 255, .07); font: 500 21px var(--mono); color: #d9d4ca; }
+  .v-chip svg { width: 20px; height: 20px; color: #9a948b; }
+  .v-art .who { position: absolute; left: 24px; width: 40px; height: 40px; border-radius: 50%; }
+  .v-art .wv { position: absolute; left: 80px; display: flex; align-items: center; gap: 5px; height: 40px; }
+  .v-art .wv i { width: 6px; border-radius: 3px; }
+  .v-art .pr { position: absolute; right: 22px; height: 46px; padding: 0 16px; border-radius: 12px; display: flex; align-items: center; gap: 10px; background: #1d2a21; border: 1px solid rgba(53, 196, 106, .45); font: 600 21px var(--mono); color: #7be3a0; }
+  .v-art .pr b { width: 11px; height: 11px; border-radius: 50%; background: var(--done); }
+  .v-art svg.graph { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .v-art .bl { position: absolute; left: 26px; top: 22px; font: 600 21px var(--mono); color: #ff8f8f; }
+  .v-art .dot { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: var(--ring); border: 3px solid #fff; color: #fff; font: 800 19px/1 Inter; display: grid; place-items: center; }
+  .v-art .fx { position: absolute; left: 150px; height: 44px; display: flex; align-items: center; gap: 14px; font: 500 24px Inter; color: #d9d4ca; white-space: nowrap; }
+  .v-art .fx b { width: 30px; height: 30px; border-radius: 50%; background: var(--done); display: grid; place-items: center; flex: none; }
+  .v-art .fx b svg { width: 18px; height: 18px; }
+  .v-art .ring { --ring-d: 84px; border-width: 6px; left: 78px; top: 96px; }
+  .v-art .cursor { left: 78px; top: 96px; }
+
+  /* the warning notice */
+  #warn .w-card { position: absolute; left: 260px; top: 250px; width: 1400px; height: 580px; border-radius: 28px; background: #16140f; border: 2px solid #ffd60a; overflow: hidden; }
+  #warn .w-stripe { height: 34px; background: repeating-linear-gradient(-45deg, #ffd60a 0 34px, #16140f 34px 68px); }
+  #warn .w-row { margin: 44px 64px 0; display: flex; align-items: center; gap: 20px; font: 700 30px var(--mono); letter-spacing: .16em; color: #ffd60a; }
+  #warn .w-row svg { width: 52px; height: 52px; }
+  #warn .w-h { margin: 30px 64px 0; font: 650 82px/1.04 Inter; letter-spacing: -.045em; }
+  #warn .w-h .said { display: block; font-size: 104px; letter-spacing: -.012em; color: #ffd60a; margin-top: 4px; }
+  #warn .w-s { margin: 30px 64px 0; font: 500 36px/1.32 Inter; letter-spacing: -.015em; color: #bdb7ad; max-width: 1150px; }
+
+  /* end card */
+  #end { opacity: 0; }
+  #end > div { position: absolute; left: 0; right: 0; text-align: center; }
+  #end .e-mark { top: 232px; }
+  #end .e-mark .mark { transform: scale(1.25); }
+  #end .e-tag { top: 372px; font: 650 116px/1.1 Inter; letter-spacing: -.045em; }
+  #end .e-tag .said { display: block; font-size: 172px; letter-spacing: -.015em; line-height: 1; color: var(--ring); margin-top: 6px; }
+  #end .e-steps { top: 742px; display: flex; justify-content: center; align-items: center; gap: 26px; font: 600 40px Inter; letter-spacing: -.02em; color: var(--ink); }
+  #end .e-steps i { width: 54px; height: 2px; background: rgba(255, 255, 255, .25); }
+  #end .e-foot { top: 868px; font: 500 24px var(--mono); color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="shared.js"></script>
+<script>
+const stage = document.getElementById("stage");
+SF.fit(stage);
+
+// ---------------------------------------------------------------- timeline (seconds)
+const SAY = [
+  { words: ["Make", "this", "button", "bigger."], deix: 1, go: 5.5, at: 6.3, ring: 6.45, leave: 8.0, ts: "0:01" },
+  { words: ["These", "should", "be", "right-aligned."], deix: 0, go: 8.0, at: 9.2, ring: 9.35, leave: 10.7, ts: "0:04" },
+  { words: ["And", "this", "should", "be", "green."], deix: 1, go: 10.7, at: 11.5, ring: 11.65, leave: 13.15, ts: "0:06" },
+];
+const T = { hookOut: 4.6, rec: 5.2, send: 13.95, batchIn: 14.55, batchOut: 18.0, term: 18.25,
+            fix: [19.6, 20.9, 22.2], pr: 23.5, vision: 25.2, card: [25.9, 28.5, 31.1], warn: 37.0, end: 43.6, total: 47.4 };
+const FILES = [["ExportButton.tsx", "bigger, now the primary action"], ["OrdersTable.tsx", "amounts right-aligned"], ["StatusBadge.tsx", "paid is green"]];
+
+// ---------------------------------------------------------------- build
+const wave = (color, seed) => Array.from({ length: 15 }, (_, i) => `<i style="background:${color};height:${8 + Math.round(30 * Math.abs(Math.sin((i + seed) * 1.7) * Math.cos((i + seed) * .6)))}px"></i>`).join("");
+const quote = s => "“" + s.words.map((w, i) => i === s.deix ? `<span class="deix">${w}</span>` : w).join(" ") + "”";
+stage.innerHTML = `
+  <div id="world">
+    ${SF.screen()}
+    <div id="pulses">${SAY.map(() => '<div class="pulse"></div>').join("")}</div>
+    <div id="pins">${SAY.map((_, i) => `<div class="pin">${i + 1}</div>`).join("")}</div>
+    <div id="scrim"></div>
+    ${SF.widget()}
+    <div id="caption"><div class="wave">${"<i></i>".repeat(9)}</div>
+      ${SAY.map(s => `<div class="line said">${s.words.map((w, i) => `<span class="w${i === s.deix ? " dx" : ""}">${i === 0 ? "“" : ""}${w}${i === s.words.length - 1 ? "”" : ""}</span>`).join("")}</div>`).join("")}
+    </div>
+    <div id="batch">
+      <div class="tab"><span><b>timeline.md</b></span><span>~/.makethisbigger/batches/0042-…</span></div>
+      <h3># makethisbigger batch 42</h3>
+      <div class="meta">8 s recorded · spoken language: en · deliver: New PR per batch</div>
+      ${SAY.map((s, i) => `<div class="row"><div class="pin">${i + 1}</div>
+        <div class="txt"><div class="ts">[${s.ts}] <b>SAID</b></div><div class="q said">${quote(s)}</div></div>
+        <div class="crop"><div class="inner">${SF.screen()}</div><div class="ring"></div><div class="cursor">${SF.cursor}</div><div class="zl">zoom</div></div></div>`).join("")}
+    </div>
+    <div id="explain"><div class="eb">ONE BATCH</div>
+      <div class="h">What you said, tied to <span class="said">where you pointed.</span></div>
+      <div class="s">Transcribed on your Mac with whisper.cpp. Every sentence comes with the frame it was said over.</div></div>
+    <div id="term"><div class="tbar"><i></i><i></i><i></i><span>Claude Code</span></div>
+      <div class="ln"><span class="d"></span>makethisbigger batch 42 · read timeline.md and 3 frames</div>
+      ${FILES.map(([f, c], i) => `<div class="ln"><span class="d"></span><span class="n">${i + 1}</span><span class="f">${f}</span><span class="c">${c}</span></div>`).join("")}
+      <div class="ln ok"><span class="d"></span>Opened PR #128 · 3 changes, with before/after screenshots</div>
+    </div>
+    <div class="click"></div>
+    <div class="ring" id="ring"></div>
+    <div class="cursor" id="cursor">${SF.cursor}</div>
+    <div class="recframe"></div>
+    <div class="recbadge">●  REC    This screen is being recorded  ·  screen + microphone + cursor</div>
+  </div>
+  <div id="hook">
+    <div class="prompt"><span class="car">❯</span><span id="typed"></span><i id="caret"></i></div>
+    <div class="reply"><b></b>Which element? I can’t see your screen.</div>
+    <div class="h1">Don’t describe it.</div>
+    <div class="h2 said">Point at it.</div>
+  </div>
+  <div id="vision">
+    <div class="v-eb">WHAT IT IS FOR</div>
+    <div class="v-h">Three ways to <span class="said">work with it</span></div>
+    <div class="v-card" style="left:110px">
+      <div class="v-art">
+        <div class="who" style="top:52px;background:#e9e5dd"></div><div class="wv" style="top:52px">${wave("#e9e5dd", 0)}</div>
+        <div class="who" style="top:124px;background:var(--ring)"></div><div class="wv" style="top:124px">${wave("var(--ring)", 3)}</div>
+        ${[128, 129, 130].map((n, i) => `<div class="pr" style="top:${24 + i * 60}px"><b></b>PR #${n}</div>`).join("")}
+      </div>
+      <div class="v-t">Review it together</div>
+      <div class="v-b">Go through your product in a call and improve it as you talk. Every improvement becomes its own pull request.</div>
+      <div class="v-chip">${SF.icon.branch}New PR per batch</div>
+    </div>
+    <div class="v-card" style="left:687px">
+      <div class="v-art">
+        <svg class="graph" viewBox="0 0 478 216" fill="none" stroke-linecap="round" stroke-width="5">
+          <path d="M26 176H452" stroke="#4a4642"/><path id="vbranch" d="M70 176C120 176 110 96 170 96H426" stroke="#ff2626"/></svg>
+        <div class="bl">feature/checkout</div>
+        ${[170, 256, 342, 426].map((x, i) => `<div class="dot" style="left:${x}px;top:96px">${i + 1}</div>`).join("")}
+      </div>
+      <div class="v-t">Build a feature together</div>
+      <div class="v-b">Discuss a new feature, decide on the go, and watch it take shape in a single feature branch.</div>
+      <div class="v-chip">${SF.icon.branch}Branch / PR: feature/checkout</div>
+    </div>
+    <div class="v-card" style="left:1264px">
+      <div class="v-art">
+        <div class="ring"></div><div class="cursor">${SF.cursor}</div>
+        ${["spacing in the sidebar", "icon on the empty state", "typo in the tooltip"].map((x, i) => `<div class="fx" style="top:${28 + i * 58}px"><b>${SF.icon.tick}</b>${x}</div>`).join("")}
+      </div>
+      <div class="v-t">Polish it on your own</div>
+      <div class="v-b">Browse through your product and fix the small details you never reported, because describing them was too cumbersome.</div>
+      <div class="v-chip">${SF.icon.sparkles}fixed while you browse</div>
+    </div>
+  </div>
+  <div id="warn">
+    <div class="w-card">
+      <div class="w-stripe"></div>
+      <div class="w-row"><svg viewBox="0 0 24 24" fill="none" stroke="#ffd60a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20.5H2L12 3.5Z"/><path d="M12 10v5M12 17.8v.2"/></svg>WARNING</div>
+      <div class="w-h">After a day with makethisbigger, <span class="said">it is hard to go back.</span></div>
+      <div class="w-s">Describing a change in words, without being able to point at it, suddenly feels very cumbersome.</div>
+    </div>
+  </div>
+  <div id="end">
+    <div class="e-mark">${SF.mark}</div>
+    <div class="e-tag">Show Claude <span class="said">what you mean.</span></div>
+    <div class="e-steps"><span>Talk</span><i></i><span>Point</span><i></i><span>Send</span></div>
+    <div class="e-foot">makethisbigger.com · open source · macOS · works with Claude Code</div>
+  </div>`;
+
+const $ = (s, r = stage) => r.querySelector(s), $$ = (s, r = stage) => [...r.querySelectorAll(s)];
+const world = $("#world"), app = $("#world > .screen .app"), wid = $("#world > .widget");
+const el = {
+  cursor: $("#cursor"), ring: $("#ring"), click: $(".click"), scrim: $("#scrim"), caption: $("#caption"),
+  wave: $$("#caption .wave i"), lines: $$("#caption .line"), pins: $$("#pins .pin"), pulses: $$(".pulse"),
+  batch: $("#batch"), rows: $$("#batch .row"), explain: $("#explain"), term: $("#term"), lns: $$("#term .ln"),
+  frame: $(".recframe"), hook: $("#hook"), typed: $("#typed"), caret: $("#caret"), reply: $("#hook .reply"),
+  prompt: $("#hook .prompt"), h1: $("#hook .h1"), h2: $("#hook .h2"), end: $("#end"),
+  vision: $("#vision"), cards: $$(".v-card"), warn: $("#warn"), wcard: $("#warn .w-card"),
+  timer: $(".timer", wid), state: $(".state", wid), send: $(".b-send", wid), stat: $(".stat", wid),
+  msg: $(".msg", wid), hist: $$(".hist", wid),
+};
+
+// ---------------------------------------------------------------- helpers
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const E = {
+  out: x => 1 - (1 - x) ** 3,
+  inOut: x => x < .5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2,
+  back: x => 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2,
+};
+const p = (t, a, b, e = E.out) => e(clamp((t - a) / (b - a)));
+const mix = (a, b, x) => a + (b - a) * x;
+const io = (t, a, b, d = .3) => Math.min(p(t, a, a + d), 1 - p(t, b - d, b, E.inOut));
+const rise = (e, k, dy = 26, extra = "") => { e.style.opacity = k; e.style.transform = `${extra} translateY(${(1 - k) * dy}px)`; };
+const once = (e, key, html) => { if (e.dataset.k !== key) { e.dataset.k = key; e.innerHTML = html; } };
+
+// ---------------------------------------------------------------- measured positions
+let P = [], SEND, PATH = [];
+function measure() {
+  const tgt = n => $(`#world > .screen [data-t="${n}"]`);
+  const amount = tgt("amount"), col = amount.getBoundingClientRect();
+  const first = SF.at(stage, $$("#world > .screen .amt")[0], 0, .5);
+  P = [SF.at(stage, tgt("export"), .64, .78), SF.at(stage, amount, 0, .62), SF.at(stage, tgt("paid"), .8, .7)];
+  P[1].x += 98; first.x += 98;
+  SEND = SF.at(stage, el.send, .55, .6);
+  const home = { x: 1010, y: 705 };
+  PATH = [
+    [0, home], [SAY[0].go, home], [SAY[0].at, P[0]], [SAY[0].leave, P[0]],
+    [SAY[1].go + .75, first], [SAY[1].at, P[1]], [SAY[1].leave, P[1]],
+    [SAY[2].at, P[2]], [SAY[2].leave, P[2]], [T.send - .15, SEND], [T.send + .5, SEND],
+    [T.send + 1.3, { x: SEND.x - 90, y: SEND.y - 150 }],
+  ];
+  SAY.forEach((s, i) => {
+    const pin = { x: P[i].x + 46, y: P[i].y - 46 };
+    el.pins[i].style.left = pin.x + "px"; el.pins[i].style.top = pin.y + "px";
+    el.pulses[i].style.left = P[i].x + "px"; el.pulses[i].style.top = P[i].y + "px";
+    const ox = clamp(P[i].x - 190, 60, 1860 - 380), oy = clamp(P[i].y - 78, 84, 1024 - 156);
+    $(".inner", el.rows[i]).style.transform = `translate(${-ox}px, ${-oy}px)`;
+    for (const e of [$(".ring", el.rows[i]), $(".cursor", el.rows[i])]) { e.style.left = P[i].x - ox + "px"; e.style.top = P[i].y - oy + "px"; }
+  });
+}
+function cursorAt(t) {
+  for (let i = PATH.length - 1; i >= 0; i--) {
+    if (t >= PATH[i][0]) {
+      const a = PATH[i], b = PATH[i + 1];
+      if (!b) return a[1];
+      const k = p(t, a[0], b[0], E.inOut);
+      return { x: mix(a[1].x, b[1].x, k), y: mix(a[1].y, b[1].y, k) };
+    }
+  }
+  return PATH[0][1];
+}
+const dur = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+// ---------------------------------------------------------------- one frame
+function render(t) {
+  // --- hook: typing feedback the usual way
+  const hookK = 1 - p(t, T.hookOut, T.hookOut + .45, E.inOut);
+  el.hook.style.opacity = hookK; el.hook.style.display = hookK <= 0 ? "none" : "";
+  const text = "make this bigger", n = Math.round(clamp((t - .2) / 1.0) * text.length);
+  const asked = t >= 1.75;
+  once(el.typed, n + "|" + asked, n < text.length ? text.slice(0, n)
+    : text.slice(0, 5) + `<span class="tw${asked ? " q" : ""}">${text.slice(5, 9)}</span>` + text.slice(9));
+  el.caret.style.opacity = t < 1.3 || Math.floor(t * 2) % 2 === 0 ? 1 : 0;
+  const first = 1 - p(t, 3.0, 3.3, E.inOut);
+  rise(el.prompt, Math.min(p(t, -0.2, .1), first), 0);
+  rise(el.reply, Math.min(p(t, 1.7, 2.05), first), 18);
+  const second = 1 - p(t, T.hookOut - .15, T.hookOut + .15, E.inOut);
+  rise(el.h1, Math.min(p(t, 3.25, 3.6), second), 30);
+  rise(el.h2, Math.min(p(t, 3.5, 3.9), second), 40);
+
+  // --- the screen
+  const intro = p(t, T.hookOut, T.hookOut + .7);
+  world.style.transform = `scale(${mix(1.035, 1, intro)})`;
+  el.frame.style.opacity = .74 + .26 * Math.cos((t - T.rec) * Math.PI * 2 / 1.6);
+
+  // widget
+  const sending = t >= T.send && t < T.send + .7, sent = t >= T.send;
+  el.timer.textContent = dur(sent ? Math.max(0, t - T.send - .7) : Math.max(0, t - T.rec));
+  el.state.textContent = sending ? "Sending…" : "Recording";
+  el.send.classList.toggle("busy", sending);
+  once(el.send, sending ? "busy" : "send", sending ? SF.icon.hourglass + "<span>Sending…</span>" : SF.icon.plane + "<span>Send</span>");
+  el.stat.textContent = t >= T.send + 1.2 ? "Batch 42 → agent (3 frames)" : "";
+  const working = t >= T.term + .3, done = t >= T.pr + .25;
+  el.msg.classList.add("on");
+  once(el.msg, done ? "d" : working ? "w" : "i", SF.icon.sparkles + `<span>${
+    done ? "just now · PR #128 opened: 3 changes" : working ? "just now · On it: batch 42, three things" : "12 min ago · PR #127 opened: sidebar spacing"}</span>`);
+  const proc = t < T.send + 1.2;
+  const hist = [...(sent ? [[proc ? SF.icon.clock : SF.icon.check, "just now", "#42", "0:08", proc ? "processing…" : "3 frames"]] : []),
+    [SF.icon.check, "12 min ago", "#41", "0:48", "5 frames"], [SF.icon.check, "31 min ago", "#40", "1:05", "7 frames"]];
+  el.hist.forEach((h, i) => once(h, sent + "|" + proc, hist[i] ? hist[i][0] + hist[i].slice(1).map(x => `<span>${x}</span>`).join("") : ""));
+
+  // cursor, ring, pins
+  const c = cursorAt(t);
+  el.cursor.style.transform = `translate(${c.x}px, ${c.y}px)`;
+  el.cursor.style.opacity = 1 - p(t, T.send + .9, T.send + 1.3);
+  let ringO = 0, ringS = 1;
+  SAY.forEach((s, i) => {
+    const k = p(t, s.ring, s.ring + .3, E.back), gone = p(t, s.leave - .05, s.leave + .2);
+    if (t >= s.ring && t < s.leave + .2) { ringO = p(t, s.ring, s.ring + .12) * (1 - gone); ringS = mix(1.9, 1, k) * mix(1, .7, gone); }
+    const pk = p(t, s.ring + .2, s.ring + .5, E.back), fixed = t >= T.fix[i] + .3;
+    el.pins[i].style.transform = `scale(${pk * (1 + .35 * io(t, T.fix[i] + .25, T.fix[i] + .7, .2))})`;
+    el.pins[i].classList.toggle("done", fixed);
+    once(el.pins[i], fixed ? "ok" : "n", fixed ? SF.icon.tick : String(i + 1));
+    const q = p(t, T.fix[i], T.fix[i] + .8);
+    el.pulses[i].style.opacity = t >= T.fix[i] ? (1 - q) * .9 : 0;
+    el.pulses[i].style.transform = `scale(${mix(.5, 2.3, q)})`;
+  });
+  el.ring.style.opacity = ringO;
+  el.ring.style.transform = `translate(${c.x}px, ${c.y}px) scale(${ringS})`;
+  const ck = p(t, T.send, T.send + .45);
+  el.click.style.opacity = t >= T.send ? (1 - ck) * .8 : 0;
+  el.click.style.transform = `translate(${SEND.x}px, ${SEND.y}px) scale(${mix(.3, 1.5, ck)})`;
+
+  // captions
+  let capO = 0;
+  SAY.forEach((s, i) => {
+    const on = t >= s.go + .3 && t < s.leave + .05;
+    el.lines[i].style.display = on ? "block" : "none";
+    if (!on) return;
+    capO = io(t, s.go + .3, s.leave + .05, .22);
+    const start = s.go + .5, hot = p(t, s.ring, s.ring + .2);
+    [...el.lines[i].children].forEach((w, j) => {
+      const k = p(t, start + j * .26, start + j * .26 + .18);
+      w.style.opacity = .16 + .84 * k;
+      if (j === s.deix) w.style.color = `color-mix(in srgb, var(--ring) ${hot * 100}%, #fff)`;
+    });
+    const speaking = io(t, start - .1, start + s.words.length * .26 + .25, .2);
+    el.wave.forEach((b, j) => {
+      const a = Math.abs(Math.sin(t * (9 + j * 1.7) + j * 1.3)) * .7 + Math.abs(Math.sin(t * 23 + j)) * .3;
+      b.style.height = `${8 + 54 * a * speaking * (1 - Math.abs(j - 4) / 9)}px`;
+    });
+  });
+  rise(el.caption, capO, 16, "translateX(-50%)");
+
+  // batch
+  const bIn = p(t, T.batchIn, T.batchIn + .5), bOut = p(t, T.batchOut, T.batchOut + .4, E.inOut), bK = bIn * (1 - bOut);
+  const dim = p(t, T.batchIn - .15, T.batchIn + .3) * (1 - p(t, T.batchOut, T.batchOut + .5, E.inOut));
+  el.scrim.style.opacity = .97 * dim; $("#pins").style.opacity = 1 - dim;
+  el.batch.style.opacity = bK; el.batch.style.display = bK <= 0 ? "none" : "";
+  el.batch.style.transform = `translateY(${bOut * 60}px) scale(${mix(.86, 1, bIn) * mix(1, .94, bOut)})`;
+  el.rows.forEach((r, i) => { const k = p(t, T.batchIn + .4 + i * .42, T.batchIn + .85 + i * .42); r.style.opacity = k; r.style.transform = `translateX(${(1 - k) * 40}px)`; });
+  rise(el.explain, Math.min(p(t, T.batchIn + .5, T.batchIn + 1), 1 - bOut), 24);
+
+  // Claude Code applies the batch
+  rise(el.term, p(t, T.term, T.term + .45) * (1 - p(t, T.vision - .2, T.vision + .2)), 40);
+  [T.term + .35, T.fix[0] - .2, T.fix[1] - .2, T.fix[2] - .2, T.pr].forEach((at, i) => {
+    const k = p(t, at, at + .3); el.lns[i].style.opacity = k; el.lns[i].style.transform = `translateX(${(1 - k) * -14}px)`;
+  });
+  app.style.setProperty("--fx-export", p(t, T.fix[0], T.fix[0] + .55, E.inOut));
+  app.style.setProperty("--fx-align", p(t, T.fix[1], T.fix[1] + .6, E.inOut));
+  app.style.setProperty("--fx-paid", p(t, T.fix[2], T.fix[2] + .5, E.inOut));
+
+  // what it is for: three cards, each with its own small animation
+  const vK = p(t, T.vision, T.vision + .5, E.inOut) * (1 - p(t, T.warn - .1, T.warn + .35, E.inOut));
+  el.vision.style.opacity = vK; el.vision.style.display = vK <= 0 ? "none" : "";
+  rise($(".v-eb", el.vision), p(t, T.vision + .2, T.vision + .6), 16);
+  rise($(".v-h", el.vision), p(t, T.vision + .3, T.vision + .75), 24);
+  el.cards.forEach((c, i) => {
+    const at = T.card[i];
+    rise(c, p(t, at, at + .5), 40);
+    const pop = (e, j, gap = .32) => { const k = p(t, at + .55 + j * gap, at + .85 + j * gap, E.back); e.style.opacity = clamp(k * 2); e.style.transform = `scale(${k})`; };
+    $$(".pr, .dot, .fx", c).forEach((e, j) => pop(e, j));
+    const line = $("#vbranch", c);
+    if (line) { const len = 420; line.style.strokeDasharray = len; line.style.strokeDashoffset = len * (1 - p(t, at + .3, at + 1.5, E.inOut)); }
+  });
+
+  // the warning notice
+  const wK = p(t, T.warn + .1, T.warn + .55, E.inOut) * (1 - p(t, T.end - .1, T.end + .35, E.inOut));
+  el.warn.style.opacity = wK; el.warn.style.display = wK <= 0 ? "none" : "";
+  el.wcard.style.transform = `scale(${mix(.94, 1, p(t, T.warn + .1, T.warn + .7))})`;
+  rise($(".w-row", el.warn), p(t, T.warn + .45, T.warn + .85), 16);
+  rise($(".w-h", el.warn), p(t, T.warn + .6, T.warn + 1.05), 24);
+  rise($(".w-s", el.warn), p(t, T.warn + 1.5, T.warn + 1.95), 18);
+
+  // end card
+  const eK = p(t, T.end, T.end + .5, E.inOut);
+  el.end.style.opacity = eK; el.end.style.display = eK <= 0 ? "none" : "";
+  rise($(".e-mark", el.end), p(t, T.end + .25, T.end + .7), 24);
+  rise($(".e-tag", el.end), p(t, T.end + .4, T.end + .9), 30);
+  rise($(".e-steps", el.end), p(t, T.end + .9, T.end + 1.3), 20);
+  rise($(".e-foot", el.end), p(t, T.end + 1.1, T.end + 1.5), 16);
+}
+
+// ---------------------------------------------------------------- run
+window.DURATION = T.total;
+window.seek = render;
+Promise.all(['500 20px Inter', 'italic 20px "Instrument Serif"', '500 20px "JetBrains Mono"'].map(f => document.fonts.load(f)))
+  .then(() => document.fonts.ready).then(() => {
+    measure();
+    const q = new URLSearchParams(location.search);
+    if (q.has("t")) render(+q.get("t"));
+    else if (q.has("render")) render(0);
+    else { const t0 = performance.now(); const loop = () => { render(((performance.now() - t0) / 1000) % T.total); requestAnimationFrame(loop); }; loop(); }
+    window.READY = true;
+  });
+</script>
+</body>
+</html>

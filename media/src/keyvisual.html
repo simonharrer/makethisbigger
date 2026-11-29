@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>makethisbigger key visual</title>
+<link rel="icon" href="../icons/favicon.svg">
+<link rel="stylesheet" href="shared.css">
+<style>
+  #stage { background: radial-gradient(1200px 760px at 22% 38%, #1f1b19 0%, var(--bg) 100%); }
+  #stage > * { position: absolute; }
+  .kv-mark { left: 112px; top: 92px; }
+  .kv-quote { left: 104px; top: 236px; font-size: 212px; line-height: .98; letter-spacing: -.012em; color: var(--ink); white-space: nowrap; }
+  .kv-sub { left: 112px; top: 716px; width: 730px; font: 500 37px/1.34 Inter; letter-spacing: -.015em; color: #b9b3aa; }
+  .kv-sub b { color: var(--ink); font-weight: 600; }
+  .kv-foot { left: 112px; top: 952px; font: 500 22px var(--mono); color: var(--muted); }
+  #wire { left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }
+
+  /* the recorded screen, with a compact version of the demo app */
+  .shot { left: 980px; top: 150px; width: 850px; height: 468px; border-radius: 6px; overflow: hidden; box-shadow: 0 40px 110px rgba(0, 0, 0, .6); }
+  .shot .screen { width: 850px; height: 468px; }
+  .shot .browser { left: 34px; top: 72px; width: 782px; height: 600px; border-radius: 16px; }
+  .shot .recframe { border-width: 8px; }
+  .shot .recbadge { top: 14px; height: 36px; font-size: 17px; padding: 0 20px; }
+  .compact .side, .compact .card { display: none; }
+  .compact .main { padding: 38px 44px 0; }
+  .compact .head { height: 128px; }
+  .compact .table { width: 694px; }
+  .compact .tr { grid-template-columns: 130px 250px 170px 1fr; }
+
+  .said-pill {
+    left: 1020px; top: 548px; height: 96px; padding: 0 40px 0 30px; border-radius: 26px; background: rgba(14, 13, 12, .95);
+    display: flex; align-items: center; gap: 24px; color: #fff; font-size: 58px; white-space: nowrap;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .13);
+  }
+  .said-pill .wave { display: flex; align-items: center; gap: 6px; height: 56px; }
+  .said-pill .wave i { width: 7px; border-radius: 4px; background: var(--rec); }
+
+  .then { left: 1356px; top: 676px; display: flex; align-items: center; gap: 16px; font: 600 25px Inter; letter-spacing: -.01em; color: #cfc9bf; }
+  .then svg.arrow { width: 30px; height: 42px; }
+  .then svg.sp { width: 26px; height: 26px; color: var(--orange); }
+
+  /* what Claude Code makes of it */
+  .after { left: 1060px; top: 744px; width: 770px; border-radius: 18px; overflow: hidden; background: #fbfaf8; box-shadow: 0 40px 110px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .1); }
+  .after .app { height: 156px; display: block; }
+  .after .head { height: auto; align-items: center; }
+  .after .main { padding: 30px 44px 0; }
+  .after .pr { height: 62px; display: flex; align-items: center; gap: 14px; padding: 0 26px; background: #151413; font: 500 23px var(--mono); color: #5fe08c; white-space: nowrap; }
+  .after .pr span { color: #aaa49b; }
+  .after .pr i { width: 13px; height: 13px; border-radius: 50%; background: var(--done); }
+  .pin.ok { left: 1810px; top: 762px; }
+  #ring { --ring-d: 160px; border-width: 8px; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="shared.js"></script>
+<script>
+const stage = document.getElementById("stage");
+SF.fit(stage);
+const head = `<div class="head"><div><h1>Orders</h1><div class="sub">This week · 128 orders</div></div>
+  <div class="export" data-t="export">${SF.icon.download}Export CSV</div></div>`;
+const bars = [14, 30, 46, 54, 40, 52, 34, 20, 12].map(h => `<i style="height:${h}px"></i>`).join("");
+stage.innerHTML = `
+  <div class="kv-mark">${SF.mark}</div>
+  <div class="kv-quote said">“Make <span class="deix" id="this">this</span><br>bigger.”</div>
+  <div class="kv-sub">Talk and point at your screen. <b>makethisbigger</b> hands Claude Code your words and the exact spot you meant.</div>
+  <div class="kv-foot">open source · macOS · works with Claude Code</div>
+
+  <div class="shot compact">${SF.screen()}
+    <div class="recframe"></div><div class="recbadge">●  REC</div></div>
+  <div class="said-pill said"><div class="wave">${bars}</div><span>“Make <span class="deix">this</span> button bigger.”</span></div>
+  <div class="then"><svg class="arrow" viewBox="0 0 30 42" fill="none" stroke="#cfc9bf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3v34M4 26l11 12 11-12"/></svg>
+    <svg class="sp" viewBox="0 0 14 14" fill="currentColor">${SF.icon.sparkles.replace(/<\/?svg[^>]*>/g, "")}</svg>Claude Code changes the code</div>
+  <div class="after"><div class="app" style="--fx-export:1"><div class="main">${head}</div></div>
+    <div class="pr"><i></i>Opened PR #128 <span>· ExportButton.tsx</span></div></div>
+  <div class="pin done ok">${SF.icon.tick}</div>
+
+  <svg id="wire" viewBox="0 0 1920 1080"></svg>
+  <div class="ring" id="ring"></div>
+  <div class="cursor" id="cursor">${SF.cursor}</div>`;
+
+Promise.all(['500 20px Inter', 'italic 20px "Instrument Serif"', '500 20px "JetBrains Mono"'].map(f => document.fonts.load(f)))
+  .then(() => document.fonts.ready).then(() => {
+    // the cursor rests on the small export button; a line ties the spoken "this" to that spot
+    const p = SF.at(stage, stage.querySelector('.shot [data-t="export"]'), .6, .8);
+    for (const id of ["ring", "cursor"]) document.getElementById(id).style.transform = `translate(${p.x}px, ${p.y}px)`;
+    const w = SF.at(stage, document.getElementById("this"), .33, .15);
+    const end = { x: p.x - 30, y: p.y - 88 };
+    document.getElementById("wire").innerHTML = `
+      <path d="M ${w.x} ${w.y} C ${w.x + 60} ${w.y - 250}, ${end.x - 420} ${end.y - 250}, ${end.x} ${end.y}"
+        fill="none" stroke="var(--ring)" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 15"/>
+      <circle cx="${w.x}" cy="${w.y}" r="9" fill="var(--ring)"/>`;
+    window.seek = () => {};
+    window.READY = true;
+  });
+</script>
+</body>
+</html>
