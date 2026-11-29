@@ -144,37 +144,21 @@
 <section class="gets wrap" aria-labelledby="gets-h">
   <div class="gets-text">
     <h2 id="gets-h">What Claude gets</h2>
-    <p>A plain Markdown file and a few images. Nothing to integrate: Claude Code reads the batch like any other file in your project.</p>
-    <ul class="ticks">
-      <li><b>SAID</b> lines: every sentence you spoke. English and German by default; other languages can be set.</li>
-      <li><b>zoom</b> and <b>full</b> frames: where the cursor was while you said it.</li>
-      <li><b>CLICK</b> entries in between, so the way you navigated is clear.</li>
-      <li>An <b>END STATE</b> frame: what the screen looks like now.</li>
-    </ul>
+    <p>A plain Markdown file and a few images: what you said, and where the cursor was while you said it.</p>
   </div>
   <figure class="file">
-    <figcaption>timeline.md of batch 42, shortened</figcaption>
+    <figcaption>timeline.md, shortened</figcaption>
 <pre><code><span class="h"># makethisbigger batch 42</span>
 
-- Recorded 14:02:11 to 14:02:19 (8 s recorded)
-- Screen: Studio Display, spoken language: en
-- Deliver: New PR per batch
-
-<span class="h">## Timeline</span>
-
 - [0:01] <b>SAID:</b> <span class="s">"Make this button bigger."</span>
-  - point @ 0:01 · cursor at (1171, 155) pt · rested 1.6s
+  - point @ 0:01 · cursor at (1171, 155) pt
     zoom: frames/m01_zoom.jpg
     full: frames/m01_full.jpg
 - [0:04] <b>SAID:</b> <span class="s">"These should be right-aligned."</span>
-  - point @ 0:04 · cursor at (843, 377) pt · rested 1.3s
+  - point @ 0:04 · cursor at (843, 377) pt
     zoom: frames/m02_zoom.jpg
     full: frames/m02_full.jpg
-- [0:06] <b>SAID:</b> <span class="s">"And this should be green."</span>
-  - point @ 0:06 · cursor at (636, 280) pt · rested 1.5s
-    zoom: frames/m03_zoom.jpg
-    full: frames/m03_full.jpg
-- [0:08] <b>END STATE</b> (what the screen looks like now)
+- [0:08] <b>END STATE</b>
     full: frames/m04_full.jpg</code></pre>
   </figure>
 </section>
