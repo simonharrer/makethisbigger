@@ -32,6 +32,9 @@ Commands:
   makethisbigger workdir [path]   show or set the repository whose pull requests and branches the Deliver picker
                               suggests (launch and watch remember the git repository they run in)
   makethisbigger note [on|off|toggle]  show or hide the note on the recorded screen (the frame stays)
+  makethisbigger compact [on|off|toggle]  make the widget small: only the timer and the three buttons
+  makethisbigger shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send, e.g.
+                              makethisbigger shortcut record ctrl+alt+r (applies within a few seconds)
   makethisbigger ring [on|off|toggle]  show a red ring around the mouse cursor on screen, like the one in the
                               frames, so that people watching your screen see where you point
   makethisbigger audio [<name> | default | none]   show or pick the microphone (part of a name is enough);
@@ -119,7 +122,25 @@ def build_info() -> str:
     return f"build {stamp}"
 
 
+def build_url() -> str:
+    """Where the running version is on GitHub: its commit when the script sits in a git checkout with a
+    GitHub remote, else the project's page."""
+    fallback = "https://github.com/simonharrer/makethisbigger"
+    try:
+        git = ["git", "-C", str(Path(os.path.realpath(__file__)).parent)]
+        rev = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, timeout=3).stdout.strip()
+        remote = subprocess.run(git + ["remote", "get-url", "origin"], capture_output=True, text=True,
+                                timeout=3).stdout.strip()
+        m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", remote)
+        if rev and m:
+            return f"https://github.com/{m.group(1)}/commit/{rev}"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return fallback
+
+
 BUILD = build_info()
+BUILD_URL = build_url()
 FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 WHISPER = shutil.which("whisper-cli") or "/opt/homebrew/bin/whisper-cli"
 AUTO_STEPS = [0, 30, 60, 120, 300]
@@ -1846,7 +1867,7 @@ def run_app() -> None:
                 K.NSImageSymbolConfiguration.configurationWithPaletteColors_([color]))
         return img.imageWithSymbolConfiguration_(cfg)
 
-    def logo_image(size: float, tile: bool = False, ring_rgb: tuple = (1.0, 0.118, 0.118)):
+    def logo_image(size: float, tile: bool = False, ring_rgb: tuple = (1.0, 0.118, 0.118), with_ring: bool = True):
         """makethisbigger's mark: the red ring it draws around the cursor, with the cursor in its centre.
         tile=True puts it on a dark rounded square (the application icon). Same shapes as
         media/icons/favicon.svg and icon.svg, in a 64-unit square."""
@@ -1863,6 +1884,8 @@ def run_app() -> None:
             circle = K.NSBezierPath.bezierPathWithOvalInRect_(K.NSMakeRect(cx - r, cy - r, 2 * r, 2 * r))
             for color, width in ((K.NSColor.whiteColor(), ring + 2 * halo),
                                  (K.NSColor.colorWithSRGBRed_green_blue_alpha_(ring_rgb[0], ring_rgb[1], ring_rgb[2], 1.0), ring)):
+                if not with_ring:
+                    break
                 color.set()
                 circle.setLineWidth_(width)
                 circle.stroke()
@@ -1900,17 +1923,20 @@ def run_app() -> None:
     AUTO_TITLES = {0: "Auto-send off", 30: "Every 30 s", 60: "Every minute", 120: "Every 2 min",
                    300: "Every 5 min"}
 
+    COMPACT_HEIGHT = 88
+
     class MakeThisBiggerUI(K.NSObject):
         def build(self):
             W, H = 340, 342
             self.W, self.H = W, H
             vf = K.NSScreen.mainScreen().visibleFrame()
             rect = K.NSMakeRect(vf.origin.x + vf.size.width - W - 24, vf.origin.y + 24, W, H)
-            try:  # back to where it was left, if that spot is still on a screen
-                sx, sy = json.loads((HOME / "widget.json").read_text())
-                if any(K.NSPointInRect((sx + W / 2, sy + H / 2), scr.frame()) for scr in K.NSScreen.screens()):
-                    rect = K.NSMakeRect(sx, sy, W, H)
-            except (OSError, ValueError, TypeError):
+            try:  # back to where it was left (its top-left corner), if that spot is still on a screen
+                saved = json.loads((HOME / "widget.json").read_text())
+                sx, top = (saved["x"], saved["top"]) if isinstance(saved, dict) else (saved[0], saved[1] + H)
+                if any(K.NSPointInRect((sx + W / 2, top - 40), scr.frame()) for scr in K.NSScreen.screens()):
+                    rect = K.NSMakeRect(sx, top - H, W, H)
+            except (OSError, ValueError, TypeError, KeyError, IndexError):
                 pass
             self.saved_pos = None
             p = MakeThisBiggerPanel.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -1996,7 +2022,11 @@ def run_app() -> None:
 
             # header: timer + state, then Record / Send / discard as real buttons
             self.timer = label(R(12, 10, 86, 32), 26, tertiary, weight=-0.2, mono=True)
-            self.sub = label(R(100, 26, W - 112, 16), 12, secondary)
+            self.sub = label(R(100, 26, W - 112 - 22, 16), 12, secondary)
+            # compact: only the timer and the three buttons
+            self.compactbtn = icon_button(R(W - 12 - 18, 27, 18, 14), "chevron.up", 10, secondary, "onCompact:",
+                                          "Show only the buttons")
+            self.compact = None
             # the tool's mark and name, top right
             name = label(R(0, 9, 10, 16), 12, K.NSColor.labelColor(), weight=0.3)
             name.setStringValue_("makethisbigger")
@@ -2061,10 +2091,9 @@ def run_app() -> None:
                                        "Show or hide the note on the recorded screen (the frame stays)")
             self.note_shown = None
             # a red ring around the mouse cursor on screen, like the one in the frames
-            self.ringbtn = icon_button(R(W - 12 - 24 - 26, 119, 24, 20), "cursorarrow.rays", 13, secondary, "onRing:",
-                                       "Show a red ring around the mouse cursor")
-            if self.ringbtn.image() is None:  # older macOS without that symbol
-                self.ringbtn.setImage_(symbol("circle", 13))
+            self.ringbtn = icon_button(R(W - 12 - 24 - 26, 118, 24, 22), "circle", 13, secondary, "onRing:",
+                                       "Show a ring around the mouse cursor")
+            self.ringbtn.setImage_(logo_image(20, with_ring=False))  # the cursor alone: no ring shown
             self.ring_shown, self.ringwin, self.ringtimer, self.ringmons, self.ring_rec = None, None, None, [], None
 
             # which microphone records
@@ -2077,6 +2106,7 @@ def run_app() -> None:
             self.micpick.setToolTip_("Which microphone records (a change applies from the next Record or Resume)")
             v.addSubview_(self.micpick)
             self.mic_items, self.mic_key, self.mic_checked = [], None, 0.0
+            self.hotkeys = None  # created on first use
 
             separator(178)
             self.stat = label(R(12, 186, W - 24, 15), 11, secondary)
@@ -2121,7 +2151,15 @@ def run_app() -> None:
                 self.hist.append(label(R(30, top, W - 42, 15), 11, secondary, mono=True))
 
             # footer: build + quit
-            self.build_lbl = label(R(12, H - 22, W - 60 - 104, 13), 9.5, tertiary, mono=True)
+            self.build_lbl = MakeThisBiggerButton.alloc().initWithFrame_(R(12, H - 23, W - 60 - 104, 14))
+            self.build_lbl.setBordered_(False)
+            self.build_lbl.setAlignment_(K.NSTextAlignmentLeft)
+            self.build_lbl.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_(BUILD, {
+                K.NSFontAttributeName: K.NSFont.monospacedDigitSystemFontOfSize_weight_(9.5, 0.0),
+                K.NSForegroundColorAttributeName: tertiary}))
+            self.build_lbl.setTarget_(self)
+            self.build_lbl.setAction_("onBuild:")
+            v.addSubview_(self.build_lbl)
             site = MakeThisBiggerButton.alloc().initWithFrame_(R(W - 12 - 20 - 8 - 100, H - 24, 100, 16))
             site.setBordered_(False)
             site.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_("makethisbigger.com", {
@@ -2132,9 +2170,8 @@ def run_app() -> None:
             site.setAction_("onWebsite:")
             site.setToolTip_("Open makethisbigger.com")
             v.addSubview_(site)
-            self.build_lbl.setStringValue_(BUILD)
             self.build_lbl.setToolTip_("When the running version was built (file time · git commit,"
-                                       " + = uncommitted changes)")
+                                       " + = uncommitted changes). Click to open it on GitHub.")
             self.quit = icon_button(R(W - 12 - 20, H - 25, 20, 18), "power", 12, tertiary, "onQuit:",
                                     "Quit makethisbigger")
             self.quit_armed = 0.0
@@ -2151,6 +2188,7 @@ def run_app() -> None:
                 return it
 
             self.mi_widget = menu_item("Hide widget", "onToggleWidget:")
+            self.mi_compact = menu_item("Compact widget", "onCompact:")
             menu.addItem_(K.NSMenuItem.separatorItem())
             self.mi_rec = menu_item("Record", "onMenuRec:")
             self.mi_send = menu_item("Send", "onMenuSend:")
@@ -2216,6 +2254,50 @@ def run_app() -> None:
             log("ui deliver", mode=choice)
             self.deliver_key = None
 
+        def onCompact_(self, sender):
+            compact = not bool(config_value("compact", False))
+            set_config("compact", compact)
+            log("ui compact", compact=compact)
+
+        @objc.python_method
+        def syncCompact(self):
+            """Compact shows the top of the widget only: timer, name and the three buttons. The window shrinks
+            from the bottom, so the buttons stay where they are on screen."""
+            compact = bool(config_value("compact", False))
+            if compact == self.compact:
+                return
+            self.compact = compact
+            W, H, hc = self.W, self.H, (COMPACT_HEIGHT if compact else self.H)
+            f = self.panel.frame()
+            top = f.origin.y + f.size.height
+            self.panel.setFrame_display_(K.NSMakeRect(f.origin.x, top - hc, W, hc), True)
+            self.view.setBoundsOrigin_(K.NSMakePoint(0, H - hc))  # the layout's top stays in view
+            self.edge.setFrame_(K.NSMakeRect(0, H - hc, W, hc))
+            self.compactbtn.setImage_(symbol("chevron.down" if compact else "chevron.up", 10))
+            self.compactbtn.setToolTip_("Show the whole widget" if compact else "Show only the buttons")
+            self.mi_compact.setTitle_("Whole widget" if compact else "Compact widget")
+
+        @objc.python_method
+        def syncShortcuts(self):
+            """Global shortcuts for record/pause and send, as set with `makethisbigger shortcut`."""
+            wanted = {a: shortcut_setting(a) for a in SHORTCUT_ACTIONS}
+            if self.hotkeys is None:
+                if not any(wanted.values()):
+                    return
+                self.hotkeys = HotKeys()
+            actions = {"record": lambda: self.onRec_(self.rec), "send": lambda: self.onSend_(self.send)}
+            for action, text in wanted.items():
+                if self.hotkeys.texts.get(action, "") == text:
+                    continue
+                problem = self.hotkeys.set(action, text, actions[action])
+                log("shortcut", action=action, keys=text or "off", problem=problem)
+                if problem:
+                    ctl.status = problem
+
+        def onBuild_(self, sender):
+            log("ui click: build", url=BUILD_URL)
+            subprocess.Popen(["open", BUILD_URL])
+
         def onMic_(self, sender):
             i = int(sender.indexOfSelectedItem())
             if 0 <= i < len(self.mic_items):
@@ -2260,9 +2342,9 @@ def run_app() -> None:
             if shown == self.ring_shown:
                 return
             self.ring_shown = shown
-            self.ringbtn.setContentTintColor_(K.NSColor.systemRedColor() if shown else K.NSColor.secondaryLabelColor())
-            self.ringbtn.setToolTip_("Hide the red ring around the mouse cursor" if shown
-                                     else "Show a red ring around the mouse cursor")
+            self.ringbtn.setImage_(logo_image(20, with_ring=shown))  # the cursor with or without its ring
+            self.ringbtn.setToolTip_("Hide the ring around the mouse cursor" if shown
+                                     else "Show a ring around the mouse cursor (grey, red while recording)")
             if shown:
                 if self.ringwin is None:
                     self.ringwin = make_cursor_ring()
@@ -2496,16 +2578,18 @@ def run_app() -> None:
             self.n += 1
             if self.n % 6 and t > self.fast_until:  # 5 Hz, but 30 Hz right after a click
                 return
-            pos = (round(f.origin.x), round(f.origin.y))
+            pos = (round(f.origin.x), round(f.origin.y + f.size.height))
             if pos != self.saved_pos:  # remembered for the next start
                 self.saved_pos = pos
                 try:
-                    (HOME / "widget.json").write_text(json.dumps(pos))
+                    (HOME / "widget.json").write_text(json.dumps({"x": pos[0], "top": pos[1]}))
                 except OSError:
                     pass
+            self.syncCompact()
             if t - self.mic_checked > 3:  # microphones come and go
                 self.mic_checked = t
                 self.syncMic()
+                self.syncShortcuts()
             if t - self.permissions_checked > 5:
                 self.permissions_checked = t
                 problems = permission_problems()
@@ -2742,6 +2826,117 @@ def api(method: str, path: str, data: str | None = None, timeout: float = 20) ->
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=body, method=method)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
+
+
+# -- global keyboard shortcuts ---------------------------------------------------------------------------
+KEY_CODES = {  # virtual key codes by position on a US keyboard
+    **dict(zip("asdfhgzxcv", range(0, 10))), "b": 11, **dict(zip("qwerty", range(12, 18))),
+    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
+    "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41,
+    "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "space": 49, "return": 36, "enter": 36,
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101,
+    "f10": 109, "f11": 103, "f12": 111, "f13": 105, "f14": 107, "f15": 113, "f16": 106, "f17": 64,
+    "f18": 79, "f19": 80,
+}
+KEY_MODIFIERS = {"cmd": 0x100, "command": 0x100, "shift": 0x200, "alt": 0x800, "opt": 0x800, "option": 0x800,
+                 "ctrl": 0x1000, "control": 0x1000}
+SHORTCUT_ACTIONS = ("record", "send")
+
+
+def parse_shortcut(text: str) -> tuple[int, int, str] | None:
+    """"ctrl+alt+r" -> (key code, modifier flags, normalized text); None for nothing or "off". Raises
+    ValueError when it cannot be a global shortcut: unknown key, or a plain key without a modifier."""
+    parts = [p.strip().lower() for p in str(text or "").replace(" ", "").split("+") if p.strip()]
+    if not parts or parts == ["off"]:
+        return None
+    *mods, key = parts
+    if key not in KEY_CODES or any(m not in KEY_MODIFIERS for m in mods):
+        raise ValueError(f"cannot read the shortcut {text!r}: use for example ctrl+alt+r, cmd+shift+f5 or f13")
+    if not mods and not key.startswith("f"):
+        raise ValueError("a shortcut needs ctrl, alt, cmd or shift with the key (function keys work alone)")
+    flags = 0
+    for m in mods:
+        flags |= KEY_MODIFIERS[m]
+    order = [n for n in ("ctrl", "alt", "shift", "cmd") if flags & KEY_MODIFIERS[n]]
+    return KEY_CODES[key], flags, "+".join(order + [key])
+
+
+def shortcut_setting(action: str) -> str:
+    return str(config_value(f"shortcut_{action}") or "")
+
+
+class HotKeys:
+    """System-wide shortcuts through the Carbon hot-key API, which needs no Accessibility permission.
+    set(action, text, callback) registers or replaces one; the callback runs on the main thread."""
+
+    def __init__(self) -> None:
+        import ctypes
+
+        self.ct = ctypes
+        self.lib = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/Carbon.framework/Carbon")
+
+        class HotKeyID(ctypes.Structure):
+            _fields_ = [("signature", ctypes.c_uint32), ("id", ctypes.c_uint32)]
+
+        class EventType(ctypes.Structure):
+            _fields_ = [("cls", ctypes.c_uint32), ("kind", ctypes.c_uint32)]
+
+        self.HotKeyID = HotKeyID
+        self.callbacks: dict[int, object] = {}
+        self.refs: dict[str, object] = {}
+        self.texts: dict[str, str] = {}
+        code = lambda four: int.from_bytes(four.encode(), "big")  # noqa: E731
+        lib = self.lib
+        lib.GetApplicationEventTarget.restype = ctypes.c_void_p
+        lib.GetEventParameter.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                          ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p]
+        lib.RegisterEventHotKey.argtypes = [ctypes.c_uint32, ctypes.c_uint32, HotKeyID, ctypes.c_void_p,
+                                            ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+        lib.UnregisterEventHotKey.argtypes = [ctypes.c_void_p]
+        handler_type = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+
+        def pressed(call, event, user):
+            try:
+                hk = HotKeyID()
+                lib.GetEventParameter(event, code("----"), code("hkid"), None, ctypes.sizeof(hk), None,
+                                      ctypes.byref(hk))
+                cb = self.callbacks.get(hk.id)
+                if cb:
+                    cb()
+            except Exception as e:  # noqa: BLE001
+                log_exc("shortcut failed", e)
+            return 0
+
+        self.handler = handler_type(pressed)  # kept: Carbon holds only the pointer
+        lib.InstallEventHandler.argtypes = [ctypes.c_void_p, handler_type, ctypes.c_ulong, ctypes.POINTER(EventType),
+                                            ctypes.c_void_p, ctypes.c_void_p]
+        spec = EventType(code("keyb"), 5)  # a hot key was pressed
+        self.installed = lib.InstallEventHandler(lib.GetApplicationEventTarget(), self.handler, 1,
+                                                 ctypes.byref(spec), None, None)
+
+    def set(self, action: str, text: str, callback) -> str | None:
+        """Register `text` for the action (or remove it for ""). Returns what is wrong, or None."""
+        if self.texts.get(action, "") == text:
+            return None
+        if action in self.refs:
+            self.lib.UnregisterEventHotKey(self.refs.pop(action))
+        self.texts[action] = text
+        try:
+            parsed = parse_shortcut(text)
+        except ValueError as e:
+            return str(e)
+        if not parsed:
+            return None
+        key, flags, _ = parsed
+        number = SHORTCUT_ACTIONS.index(action) + 1
+        self.callbacks[number] = callback
+        ref = self.ct.c_void_p()
+        status = self.lib.RegisterEventHotKey(key, flags, self.HotKeyID(int.from_bytes(b"mtbg", "big"), number),
+                                              self.lib.GetApplicationEventTarget(), 0, self.ct.byref(ref))
+        if status != 0:
+            return f"the shortcut {text} is taken by another app or the system (status {status})"
+        self.refs[action] = ref
+        return None
 
 
 # -- the agent skill: SKILL.md tells a coding agent how to work with makethisbigger ---------------------
@@ -2993,6 +3188,27 @@ def main(argv: list[str]) -> None:
             elif arg:
                 sys.exit("usage: makethisbigger note [on | off | toggle]")
             print("note shown" if overlay_note_shown() else "note hidden (the frame stays)")
+            return
+        elif cmd == "compact":
+            arg = argv[2] if len(argv) > 2 else ""
+            now_compact = bool(config_value("compact", False))
+            if arg in ("on", "off", "toggle"):
+                set_config("compact", (not now_compact) if arg == "toggle" else arg == "on")
+            elif arg:
+                sys.exit("usage: makethisbigger compact [on | off | toggle]")
+            print("widget compact" if config_value("compact", False) else "widget whole")
+            return
+        elif cmd == "shortcut":
+            if len(argv) > 2:
+                if argv[2] not in SHORTCUT_ACTIONS or len(argv) < 4:
+                    sys.exit("usage: makethisbigger shortcut [record | send <keys, e.g. ctrl+alt+r | off>]")
+                try:
+                    parsed = parse_shortcut("+".join(argv[3:]))
+                except ValueError as e:
+                    sys.exit(str(e))
+                set_config(f"shortcut_{argv[2]}", parsed[2] if parsed else "")
+            for a in SHORTCUT_ACTIONS:
+                print(f"{'record / pause' if a == 'record' else 'send':15} {shortcut_setting(a) or 'no shortcut'}")
             return
         elif cmd == "audio":
             arg = " ".join(argv[2:]).strip()

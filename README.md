@@ -100,10 +100,11 @@ python3 -m http.server 8770 --bind 127.0.0.1 --directory example   # then open h
 | Microphone picker | Which microphone records: the system's input, one you pick, or none. A close microphone transcribes much better than a display's built-in one; a change applies from the next Record or Resume |
 | ✨ line | The latest status message from the agent, with how long ago it came ("1 min ago") |
 | Sent to your agent | The last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
-| Cursor button | A ring follows the mouse cursor on screen, grey while not recording and red while recording, so that people watching your screen see where you point |
+| Cursor button | Shows the mark with or without its ring. With it, a ring follows the mouse cursor on screen, grey while not recording and red while recording, so that people watching your screen see where you point |
 | Eye button | Show or hide the note on the recorded screen ("Ready …", "● REC …"); the coloured frame stays |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
-| Name and link | The tool's name at the top; makethisbigger.com, build time and git commit at the bottom |
+| Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
+| Name and links | The tool's name at the top; at the bottom the build (click it to open that commit on GitHub) and makethisbigger.com |
 | Power button | Quit (asks for a second click if there is unsent content) |
 | Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, records or pauses, sends, and quits |
 
@@ -130,6 +131,9 @@ makethisbigger screens                 list displays (* = selected)
 makethisbigger screen <n|name|none>    pick the recorded display (none = recording disabled)
 makethisbigger note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
 makethisbigger ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, else grey)
+makethisbigger compact [on|off|toggle] make the widget small: only the timer and the three buttons
+makethisbigger shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send,
+                                   e.g. makethisbigger shortcut record ctrl+alt+r
 makethisbigger workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
 makethisbigger say "<text>"            show a message in the widget (used by the agent)
 makethisbigger status                  JSON state, including unsent time and history
@@ -143,6 +147,19 @@ makethisbigger quit                    unsent content is sent as a recovered bat
 
 The widget is controlled through a local HTTP API on `127.0.0.1:47811` (no authentication, local
 processes only).
+
+## Keyboard shortcuts
+
+Record/pause and send can have system-wide shortcuts, so you never have to reach for the widget:
+
+```sh
+makethisbigger shortcut record ctrl+alt+r
+makethisbigger shortcut send ctrl+alt+s
+makethisbigger shortcut            # show them; "off" removes one
+```
+
+Use ctrl, alt, cmd and shift with a letter, digit or function key (function keys also work alone). They apply
+within a few seconds, need no extra permission, and keys are read by their position on a US keyboard.
 
 ## Use with your coding agent
 

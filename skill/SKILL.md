@@ -44,6 +44,8 @@ makethisbigger workdir [path]    # repo whose open PRs and branches the Deliver 
                              #   remember the git repo they run in, so run them from the app's repo
 makethisbigger note on | off     # show/hide the note on the recorded screen (also the eye in the widget);
                              #   the coloured frame stays
+makethisbigger compact on | off  # widget small (timer and the three buttons only) or whole
+makethisbigger shortcut [record | send <keys | off>]  # system-wide shortcuts, e.g. shortcut record ctrl+alt+r
 makethisbigger ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also the cursor button)
 makethisbigger auto 60 | off     # periodic sending
 makethisbigger say "text"        # show a short status line from you in the widget
