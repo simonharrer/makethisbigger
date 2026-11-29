@@ -1,5 +1,5 @@
 // Shared building blocks for the key visual and the demo video: the demo app that gets
-// feedback, makethisbigger's widget, the cursor, and small icons.
+// feedback, visual-mode's widget, the cursor, and small icons.
 window.SF = (() => {
   const icon = {
     pause: '<svg viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="1.5" width="3" height="9" rx=".8"/><rect x="7" y="1.5" width="3" height="9" rx=".8"/></svg>',
@@ -67,7 +67,7 @@ window.SF = (() => {
       </div>`;
   }
 
-  // makethisbigger's floating widget, laid out like the real one (340 x 314 pt)
+  // visual-mode's floating widget, laid out like the real one (340 x 314 pt)
   function widget() {
     const hist = [0, 1, 2, 3].map(i => `<div class="hist" data-h="${i}" style="top:${253 + 17 * i}px"></div>`).join("");
     return `
@@ -90,12 +90,12 @@ window.SF = (() => {
         <div class="hdr">SENT TO YOUR AGENT</div>
         ${hist}
         <div class="build">build 2026-11-29 14:02 · 8bcbd70</div>
-        <div class="site">makethisbigger.com</div>
+        <div class="site">visual-mode.com</div>
         <div class="power">${icon.power}</div>
       </div>`;
   }
 
-  // the tool is called /visual (what one types in a coding agent to start it); its website is makethisbigger.com
+  // the tool is called /visual (what one types in a coding agent to start it); its website is visual-mode.com
   const mark = `<span class="mark"><span class="glyph">${cursor}</span>/visual</span>`;
 
   // Scale the fixed 1920x1080 stage to the window when opened in a browser.

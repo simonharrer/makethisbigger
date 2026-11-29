@@ -21,7 +21,7 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | Eye button | Show or hide the note on the recorded screen ("Ready …", "● REC …"); the coloured frame stays |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
-| Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the build (click it to open that commit on GitHub) and makethisbigger.com |
+| Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the build (click it to open that commit on GitHub) and visual-mode.com |
 | Power button | Quit (asks for a second click if there is unsent content) |
 | Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, records or pauses, sends, and quits |
 
@@ -33,33 +33,33 @@ out of the recording.
 ## CLI
 
 ```
-makethisbigger launch                  start the widget in the background
-makethisbigger start | stop            record / pause   (aliases: resume | pause)
-makethisbigger send                    send the current batch
-makethisbigger retry <n>               process a failed batch again from the raw video it kept
-makethisbigger languages [en,de|auto]  show or set the spoken languages (default en,de)
-makethisbigger audio [<name>|default|none]  show or pick the microphone (part of a name is enough)
-makethisbigger deliver [pr|main|branch <name or #PR>|none]  where the agent puts each batch: a new PR per batch from
-                                   main (default), commits on main, one branch / pull request, or none (no
-                                   branch instructions in the batch); also in the widget
-makethisbigger discard                 throw away unsent content
-makethisbigger auto <seconds|off>      periodic sending
-makethisbigger screens                 list displays (* = selected)
-makethisbigger screen <n|name|none>    pick the recorded display (none = recording disabled)
-makethisbigger note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
-makethisbigger ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, else grey)
-makethisbigger compact [on|off|toggle] make the widget small: only the timer and the three buttons
-makethisbigger shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send,
-                                   e.g. makethisbigger shortcut record ctrl+alt+r
-makethisbigger workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
-makethisbigger say "<text>"            show a message in the widget (used by the agent)
-makethisbigger status                  JSON state, including unsent time and history
-makethisbigger watch [--once]          one line per ready batch, for the agent to follow; --once ends after the
-                                   next batch (for agents that cannot follow a running command)
-makethisbigger skill                   is the agent skill installed and current? (exit status 0 = yes)
-makethisbigger skill install [claude|agents|<folder>]  install or update the skill
-makethisbigger skill show              print the skill, for an agent without skill support
-makethisbigger quit                    unsent content is sent as a recovered batch on next start
+visual-mode launch                  start the widget in the background
+visual-mode start | stop            record / pause   (aliases: resume | pause)
+visual-mode send                    send the current batch
+visual-mode retry <n>               process a failed batch again from the raw video it kept
+visual-mode languages [en,de|auto]  show or set the spoken languages (default en,de)
+visual-mode audio [<name>|default|none]  show or pick the microphone (part of a name is enough)
+visual-mode deliver [pr|main|branch <name or #PR>|none]  where the agent puts each batch: a new PR per batch from
+                                main (default), commits on main, one branch / pull request, or none (no
+                                branch instructions in the batch); also in the widget
+visual-mode discard                 throw away unsent content
+visual-mode auto <seconds|off>      periodic sending
+visual-mode screens                 list displays (* = selected)
+visual-mode screen <n|name|none>    pick the recorded display (none = recording disabled)
+visual-mode note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
+visual-mode ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, else grey)
+visual-mode compact [on|off|toggle] make the widget small: only the timer and the three buttons
+visual-mode shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send,
+                                e.g. visual-mode shortcut record ctrl+alt+r
+visual-mode workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
+visual-mode say "<text>"            show a message in the widget (used by the agent)
+visual-mode status                  JSON state, including unsent time and history
+visual-mode watch [--once]          one line per ready batch, for the agent to follow; --once ends after the
+                                next batch (for agents that cannot follow a running command)
+visual-mode skill                   is the agent skill installed and current? (exit status 0 = yes)
+visual-mode skill install [claude|agents|<folder>]  install or update the skill
+visual-mode skill show              print the skill, for an agent without skill support
+visual-mode quit                    unsent content is sent as a recovered batch on next start
 ```
 
 The widget is controlled through a local HTTP API on `127.0.0.1:47811` (no authentication, local
@@ -70,9 +70,9 @@ processes only).
 Record/pause and send can have system-wide shortcuts, so you never have to reach for the widget:
 
 ```sh
-makethisbigger shortcut record ctrl+alt+r
-makethisbigger shortcut send ctrl+alt+s
-makethisbigger shortcut            # show them; "off" removes one
+visual-mode shortcut record ctrl+alt+r
+visual-mode shortcut send ctrl+alt+s
+visual-mode shortcut            # show them; "off" removes one
 ```
 
 Use ctrl, alt, cmd and shift with a letter, digit or function key (function keys also work alone). They apply
@@ -81,44 +81,44 @@ within a few seconds, need no extra permission, and keys are read by their posit
 ## The skill
 
 Install the skill, called `visual`, and type `/visual` in your agent, in the project you want to improve.
-Saying "start makethisbigger" works too:
+Saying "start visual mode" works too:
 
 ```sh
-makethisbigger skill install   # Claude Code: ~/.claude/skills · Codex, Gemini CLI, opencode, …: ~/.agents/skills
-makethisbigger skill           # check: is it installed, and is it this version?
+visual-mode skill install   # Claude Code: ~/.claude/skills · Codex, Gemini CLI, opencode, …: ~/.agents/skills
+visual-mode skill           # check: is it installed, and is it this version?
 ```
 
 `skill install` updates every copy it finds, replaces a skill of an earlier name (`makethisbigger`, `screenfeed`), and installs for
 the agents it finds on your machine; name a target (`claude`, `agents` or a skills folder) to choose. When a copy
-is missing or outdated, the widget shows a banner with an Update button, and `makethisbigger watch` says so.
-An agent without skill support can read `makethisbigger skill show` and follow it.
+is missing or outdated, the widget shows a banner with an Update button, and `visual-mode watch` says so.
+An agent without skill support can read `visual-mode skill show` and follow it.
 
-The agent launches the widget, follows `makethisbigger watch`, reads each `timeline.md` and its images,
-makes the changes, and reports back in the widget with `makethisbigger say`.
+The agent launches the widget, follows `visual-mode watch`, reads each `timeline.md` and its images,
+makes the changes, and reports back in the widget with `visual-mode say`.
 
 ## Configuration
 
 | Variable | Default |
 |---|---|
-| `MAKETHISBIGGER_LANG` | one fixed language, e.g. `de` (overrides `MAKETHISBIGGER_LANGUAGES`) |
-| `MAKETHISBIGGER_AUDIO` | system default input; a device name or `none`. `makethisbigger audio <name>` picks one for good and wins over this |
-| `MAKETHISBIGGER_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin` |
-| `MAKETHISBIGGER_FPS` | `5` |
-| `MAKETHISBIGGER_MAX_MOMENTS` | `24` frames per batch |
-| `MAKETHISBIGGER_KEEP_VIDEO` | unset; `1` keeps the raw video of each batch |
-| `MAKETHISBIGGER_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `makethisbigger languages en,de` (or `auto`) |
-| `MAKETHISBIGGER_HOME` | `~/.makethisbigger` |
-| `MAKETHISBIGGER_SHOW_IN_CAPTURES` | unset; `1` lets other screen recorders see the frame and badges (to film a demo) |
-| `MAKETHISBIGGER_PORT` | `47811` |
+| `VISUAL_MODE_LANG` | one fixed language, e.g. `de` (overrides `VISUAL_MODE_LANGUAGES`) |
+| `VISUAL_MODE_AUDIO` | system default input; a device name or `none`. `visual-mode audio <name>` picks one for good and wins over this |
+| `VISUAL_MODE_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin` |
+| `VISUAL_MODE_FPS` | `5` |
+| `VISUAL_MODE_MAX_MOMENTS` | `24` frames per batch |
+| `VISUAL_MODE_KEEP_VIDEO` | unset; `1` keeps the raw video of each batch |
+| `VISUAL_MODE_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `visual-mode languages en,de` (or `auto`) |
+| `VISUAL_MODE_HOME` | `~/.visual-mode` |
+| `VISUAL_MODE_SHOW_IN_CAPTURES` | unset; `1` lets other screen recorders see the frame and badges (to film a demo) |
+| `VISUAL_MODE_PORT` | `47811` |
 
-## makethisbigger stays out of the picture
+## visual-mode stays out of the picture
 
-The screen is recorded with ScreenCaptureKit through a small Swift helper (`mtbcapture.swift`, built with
-`xcrun swiftc` into `~/.makethisbigger/bin` on first start, about 25 s). It leaves its own widget,
+The screen is recorded with ScreenCaptureKit through a small Swift helper (`vmcapture.swift`, built with
+`xcrun swiftc` into `~/.visual-mode/bin` on first start, about 25 s). It leaves its own widget,
 recording frame and badges out of the video, and draws the cursor. ffmpeg adds the microphone and cuts the
 chunks. If the helper cannot be built or cannot capture, /visual falls back to ffmpeg's AVFoundation
-capture, which records whatever is on screen; `makethisbigger status` shows `capture` and `capture_problem`.
-`MAKETHISBIGGER_CAPTURE=avfoundation` forces the fallback.
+capture, which records whatever is on screen; `visual-mode status` shows `capture` and `capture_problem`.
+`VISUAL_MODE_CAPTURE=avfoundation` forces the fallback.
 
 When Screen Recording or Microphone permission is missing for the app /visual runs in (for example
 the terminal), or the capture falls back, the widget shows a banner with a button that opens the right
@@ -129,14 +129,14 @@ Settings page. Needs Xcode or the Command Line Tools.
 The recorder is built so that a batch cannot get lost:
 
 - **One recorder per recording session.** It runs from Rec until Pause (or a screen switch) and writes
-  2-second chunks to `~/.makethisbigger/raw`. **Send only cuts by time**: it never stops or starts the
+  2-second chunks to `~/.visual-mode/raw`. **Send only cuts by time**: it never stops or starts the
   recorder, so a recorder that hangs on stop or fails to start cannot take a batch with it. Only one
   recorder runs at a time.
 - **Watchdog.** A recorder that exits or captures no frame for 8 s (ffmpeg's own frame counter) is stopped (q, then SIGTERM, then
   SIGKILL) and replaced. The batch notes the gap ("Recording gaps … anything said then is missing").
   After 3 failures in a row recording stops and the agent gets an error event.
 - **Chunks stay until their batch is processed.** If processing fails, the batch folder keeps its raw
-  video and `job.json`, and the agent gets an error with the hint `makethisbigger retry <n>`.
+  video and `job.json`, and the agent gets an error with the hint `visual-mode retry <n>`.
 - **Crash and quit recovery.** Chunks that never made it into a processed batch are sent as a
   recovered batch on the next start (without cursor data, so without pointing frames).
 
@@ -160,12 +160,12 @@ one, so expect rough edges and please report what breaks.
   Windows to leave it out of captures (Windows 10 version 2004 or later).
 
 You need `ffmpeg`, `uv`, `git` and whisper.cpp's `whisper-cli` on your PATH, and the speech model at
-`%USERPROFILE%\.local\share\whisper-models\ggml-large-v3-turbo.bin` (or set `MAKETHISBIGGER_WHISPER_MODEL`). Then:
+`%USERPROFILE%\.local\share\whisper-models\ggml-large-v3-turbo.bin` (or set `VISUAL_MODE_WHISPER_MODEL`). Then:
 
 ```
-git clone https://github.com/simonharrer/makethisbigger.git
-uv run makethisbigger\makethisbigger.py skill install
-uv run makethisbigger\makethisbigger.py launch
+git clone https://github.com/simonharrer/visual-mode.git
+uv run visual-mode\visual-mode.py skill install
+uv run visual-mode\visual-mode.py launch
 ```
 
 ## Install by hand
@@ -176,19 +176,20 @@ mkdir -p ~/.local/share/whisper-models
 curl -L -o ~/.local/share/whisper-models/ggml-large-v3-turbo.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
 
-git clone https://github.com/simonharrer/makethisbigger.git
-ln -s "$PWD/makethisbigger/makethisbigger.py" ~/.local/bin/makethisbigger   # any directory on your PATH
-makethisbigger skill install
+git clone https://github.com/simonharrer/visual-mode.git
+ln -s "$PWD/visual-mode/visual-mode.py" ~/.local/bin/visual-mode   # any directory on your PATH
+visual-mode skill install
 ```
 
 Python dependencies (PyObjC, Pillow) are installed by `uv` on first run.
 
-## Upgrading from screenfeed
+## Upgrading from makethisbigger or screenfeed
 
-The tool was called *screenfeed* until November 2026. The command, the `MAKETHISBIGGER_*` variables and the
-skill were renamed. `~/.screenfeed` is taken over as `~/.makethisbigger` on the first start (a link stays
-behind), and `makethisbigger skill install` replaces the old skill.
+The tool was called *screenfeed* until November 2026 and *makethisbigger* until the end of that month. Now it is
+*visual-mode*, and its skill is `visual`: you start it by typing `/visual`. The command, the `VISUAL_MODE_*`
+variables, the data folder and the website were renamed with it; makethisbigger.com forwards to visual-mode.com.
 
-Since the end of November 2026 the tool is called */visual*, and its skill `visual` (before: `makethisbigger`).
-The command, the variables, the data folder and the website keep the name makethisbigger.
-`makethisbigger skill install` replaces the old skill folder.
+Run the [installer](../install.sh) again. It takes over an install of the earlier name and removes the old
+command. `~/.makethisbigger` (or `~/.screenfeed`) is taken over as `~/.visual-mode` on the first start (a link
+stays behind), and `visual-mode skill install` replaces a skill of an earlier name. Variables you have set as
+`MAKETHISBIGGER_*` need the new prefix.

@@ -1,4 +1,4 @@
-/* Shared look for the makethisbigger key visual and demo video.
+/* Shared look for the visual-mode key visual and demo video.
    Everything is laid out on a fixed 1920x1080 stage. */
 
 @font-face { font-family: "Inter"; src: url(fonts/Inter.ttf); font-weight: 100 900; font-display: block; }
@@ -10,8 +10,8 @@
   --bg: #0c0b0b;
   --ink: #f4f1ea;
   --muted: #8d8780;
-  --rec: #ff2121;      /* makethisbigger's recording frame */
-  --ring: #ff1e1e;     /* the ring makethisbigger draws around the cursor */
+  --rec: #ff2121;      /* visual-mode's recording frame */
+  --ring: #ff1e1e;     /* the ring visual-mode draws around the cursor */
   --ready: #21cc54;
   --done: #1fb455;
   --blue: #0a84ff;
@@ -97,7 +97,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 .app .card .bars i { flex: 1; border-radius: 6px; background: #dcd8d1; }
 .app .card .bars i:last-child { background: #1b1a18; }
 
-/* ---------- makethisbigger's own chrome: recording frame, badge, widget ---------- */
+/* ---------- visual-mode's own chrome: recording frame, badge, widget ---------- */
 .recframe { position: absolute; inset: 0; border: 10px solid var(--rec); pointer-events: none; }
 .recbadge {
   position: absolute; top: 16px; left: 50%; transform: translateX(-50%); height: 44px; padding: 0 28px;

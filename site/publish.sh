@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publishes this folder to the gh-pages branch, which GitHub Pages serves at https://makethisbigger.com
+# Publishes this folder to the gh-pages branch, which GitHub Pages serves at https://visual-mode.com
 # Usage: site/publish.sh ["commit message"]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +15,7 @@ fi
 git -C "$tmp" rm -rq --ignore-unmatch .          # the branch holds exactly what this folder holds
 cp -R "$here"/. "$tmp"/
 rm -f "$tmp/publish.sh"
-cp "$repo/install.sh" "$tmp/install.sh"   # served as https://makethisbigger.com/install.sh
+cp "$repo/install.sh" "$tmp/install.sh"   # served as https://visual-mode.com/install.sh
 find "$tmp" -name .DS_Store -delete
 git -C "$tmp" add -A
 if git -C "$tmp" diff --cached --quiet; then echo "nothing new to publish"; exit 0; fi

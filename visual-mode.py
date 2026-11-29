@@ -8,56 +8,56 @@
 #   "pillow",
 # ]
 # ///
-"""makethisbigger: record screen + voice + mouse cursor, cut it into batches, hand them to your coding agent.
-https://makethisbigger.com
+"""visual-mode: record screen + voice + mouse cursor, cut it into batches, hand them to your coding agent.
+https://visual-mode.com
 
 A floating widget (Rec / Send / Auto) sits on the screen being recorded. Every batch becomes a
 folder with timeline.md: what you said (whisper), where the cursor pointed while you said it
 (full frame with a red ring + zoomed crop), clicks, and the end state.
 
 Commands:
-  makethisbigger app              run widget + recorder in the foreground
-  makethisbigger launch           start the app in the background (no-op if running)
-  makethisbigger start|stop|toggle  recording on/off (stop = pause; unsent content is kept)
-  makethisbigger pause|resume     aliases for stop|start
-  makethisbigger discard          throw away everything recorded but not sent
-  makethisbigger screens          list displays (* = selected)
-  makethisbigger screen <n|name>  record that display (switches immediately when recording)
-  makethisbigger screen none      no screen: recording disabled (pauses a running recording)
-  makethisbigger send             cut the current batch and send it
-  makethisbigger retry <n>        process a failed batch again from the raw video it kept
-  makethisbigger deliver [pr | main | branch <name or #PR> | none]   where Claude puts each batch's changes: a
-                              new pull request per batch from main (default), commits on main, one branch/PR,
-                              or none: the batch says nothing about branches, commits or pull requests
-  makethisbigger workdir [path]   show or set the repository whose pull requests and branches the Deliver picker
-                              suggests (launch and watch remember the git repository they run in)
-  makethisbigger note [on|off|toggle]  show or hide the note on the recorded screen (the frame stays)
-  makethisbigger compact [on|off|toggle]  make the widget small: only the timer and the three buttons
-  makethisbigger shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send, e.g.
-                              makethisbigger shortcut record ctrl+alt+r (applies within a few seconds)
-  makethisbigger ring [on|off|toggle]  show a red ring around the mouse cursor on screen, like the one in the
-                              frames, so that people watching your screen see where you point
-  makethisbigger audio [<name> | default | none]   show or pick the microphone (part of a name is enough);
-                              default = the system's input, none = record without sound
-  makethisbigger languages [x,y|auto]  show or set the spoken languages (default en,de); others are re-read
-                              in the last allowed one (whisper invents foreign text on silence)
-  makethisbigger auto <sec|off>   send automatically every <sec> seconds
-  makethisbigger say <text>       show a message from the agent in the widget
-  makethisbigger status           JSON status
-  makethisbigger watch [--once]   print one line per ready batch, for the agent to follow; --once ends after
-                              the next batch or error (for agents that cannot follow a running command)
-  makethisbigger skill            is the agent skill installed, and is it this version? (exit status 0 = yes)
-  makethisbigger skill install [claude | agents | <skills folder>]   install or update it: for Claude Code
-                              (~/.claude/skills), for Codex, Gemini CLI, opencode and others (~/.agents/skills);
-                              without a target, wherever it is installed and for every agent found
-  makethisbigger skill show       print the skill (for an agent without skill support: read and follow it)
-  makethisbigger quit             stop the app (unsent content is sent as a recovered batch on next start)
+  visual-mode app              run widget + recorder in the foreground
+  visual-mode launch           start the app in the background (no-op if running)
+  visual-mode start|stop|toggle  recording on/off (stop = pause; unsent content is kept)
+  visual-mode pause|resume     aliases for stop|start
+  visual-mode discard          throw away everything recorded but not sent
+  visual-mode screens          list displays (* = selected)
+  visual-mode screen <n|name>  record that display (switches immediately when recording)
+  visual-mode screen none      no screen: recording disabled (pauses a running recording)
+  visual-mode send             cut the current batch and send it
+  visual-mode retry <n>        process a failed batch again from the raw video it kept
+  visual-mode deliver [pr | main | branch <name or #PR> | none]   where Claude puts each batch's changes: a
+                           new pull request per batch from main (default), commits on main, one branch/PR,
+                           or none: the batch says nothing about branches, commits or pull requests
+  visual-mode workdir [path]   show or set the repository whose pull requests and branches the Deliver picker
+                           suggests (launch and watch remember the git repository they run in)
+  visual-mode note [on|off|toggle]  show or hide the note on the recorded screen (the frame stays)
+  visual-mode compact [on|off|toggle]  make the widget small: only the timer and the three buttons
+  visual-mode shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send, e.g.
+                           visual-mode shortcut record ctrl+alt+r (applies within a few seconds)
+  visual-mode ring [on|off|toggle]  show a red ring around the mouse cursor on screen, like the one in the
+                           frames, so that people watching your screen see where you point
+  visual-mode audio [<name> | default | none]   show or pick the microphone (part of a name is enough);
+                           default = the system's input, none = record without sound
+  visual-mode languages [x,y|auto]  show or set the spoken languages (default en,de); others are re-read
+                           in the last allowed one (whisper invents foreign text on silence)
+  visual-mode auto <sec|off>   send automatically every <sec> seconds
+  visual-mode say <text>       show a message from the agent in the widget
+  visual-mode status           JSON status
+  visual-mode watch [--once]   print one line per ready batch, for the agent to follow; --once ends after
+                           the next batch or error (for agents that cannot follow a running command)
+  visual-mode skill            is the agent skill installed, and is it this version? (exit status 0 = yes)
+  visual-mode skill install [claude | agents | <skills folder>]   install or update it: for Claude Code
+                           (~/.claude/skills), for Codex, Gemini CLI, opencode and others (~/.agents/skills);
+                           without a target, wherever it is installed and for every agent found
+  visual-mode skill show       print the skill (for an agent without skill support: read and follow it)
+  visual-mode quit             stop the app (unsent content is sent as a recovered batch on next start)
 
 No batch is lost: one recorder runs per recording session and writes 2-second chunks; Send only cuts
-by time. Chunks stay in ~/.makethisbigger/raw until their batch is processed; a failed batch keeps its
+by time. Chunks stay in ~/.visual-mode/raw until their batch is processed; a failed batch keeps its
 raw video for `retry`; content left by a crash or quit becomes a recovered batch on the next start.
 A watchdog restarts a recorder that dies or stalls and the gap is noted in the batch.
-Every action is logged to ~/.makethisbigger/makethisbigger.log.
+Every action is logged to ~/.visual-mode/visual-mode.log.
 """
 from __future__ import annotations
 
@@ -79,30 +79,33 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-HOME = Path(os.environ.get("MAKETHISBIGGER_HOME", Path.home() / ".makethisbigger"))
-# The tool was called screenfeed until November 2026: take over its data folder once. The link left behind
-# keeps the image paths in earlier batches valid.
-OLD_HOME = Path.home() / ".screenfeed"
-if "MAKETHISBIGGER_HOME" not in os.environ and not HOME.exists() and OLD_HOME.is_dir() and not OLD_HOME.is_symlink():
-    try:
-        OLD_HOME.rename(HOME)
-        OLD_HOME.symlink_to(HOME)
-    except OSError:
-        pass
-PORT = int(os.environ.get("MAKETHISBIGGER_PORT", "47811"))
+HOME = Path(os.environ.get("VISUAL_MODE_HOME", Path.home() / ".visual-mode"))
+# The tool was called screenfeed, then makethisbigger (both until November 2026): take over the data folder of
+# an earlier name once. The link left behind keeps the image paths in earlier batches valid.
+OLD_HOMES = (Path.home() / ".makethisbigger", Path.home() / ".screenfeed")
+if "VISUAL_MODE_HOME" not in os.environ and not HOME.exists():
+    for old_home in OLD_HOMES:
+        if old_home.is_dir() and not old_home.is_symlink():
+            try:
+                old_home.rename(HOME)
+                old_home.symlink_to(HOME)
+            except OSError:
+                pass
+            break
+PORT = int(os.environ.get("VISUAL_MODE_PORT", "47811"))
 TOOL_LABEL = "/visual"  # the name the widget shows: what one types in a coding agent to start the tool
 MODEL = os.environ.get(
-    "MAKETHISBIGGER_WHISPER_MODEL",
+    "VISUAL_MODE_WHISPER_MODEL",
     str(Path.home() / ".local/share/whisper-models/ggml-large-v3-turbo.bin"),
 )
-LANG = os.environ.get("MAKETHISBIGGER_LANG", "auto")  # one fixed language; overrides the default list below
-DEFAULT_LANGUAGES = os.environ.get("MAKETHISBIGGER_LANGUAGES", "en,de")
-AUDIO = os.environ.get("MAKETHISBIGGER_AUDIO", "")  # device name, "none", or "" = system default input
-FPS = int(os.environ.get("MAKETHISBIGGER_FPS", "5"))
-KEEP_VIDEO = os.environ.get("MAKETHISBIGGER_KEEP_VIDEO") == "1"
-MAX_MOMENTS = int(os.environ.get("MAKETHISBIGGER_MAX_MOMENTS", "24"))
+LANG = os.environ.get("VISUAL_MODE_LANG", "auto")  # one fixed language; overrides the default list below
+DEFAULT_LANGUAGES = os.environ.get("VISUAL_MODE_LANGUAGES", "en,de")
+AUDIO = os.environ.get("VISUAL_MODE_AUDIO", "")  # device name, "none", or "" = system default input
+FPS = int(os.environ.get("VISUAL_MODE_FPS", "5"))
+KEEP_VIDEO = os.environ.get("VISUAL_MODE_KEEP_VIDEO") == "1"
+MAX_MOMENTS = int(os.environ.get("VISUAL_MODE_MAX_MOMENTS", "24"))
 # The watch ends after this many seconds with no screen picked and nothing unsent (see cmd_watch).
-WATCH_IDLE_EXIT = int(os.environ.get("MAKETHISBIGGER_WATCH_IDLE_EXIT", "600"))
+WATCH_IDLE_EXIT = int(os.environ.get("VISUAL_MODE_WATCH_IDLE_EXIT", "600"))
 WINDOWS = sys.platform == "win32"  # experimental: see run_app_tk and WindowsPlatform
 FFMPEG = shutil.which("ffmpeg") or ("ffmpeg" if WINDOWS else "/opt/homebrew/bin/ffmpeg")
 
@@ -127,7 +130,7 @@ def build_info() -> str:
 def build_url() -> str:
     """Where the running version is on GitHub: its commit when the script sits in a git checkout with a
     GitHub remote, else the project's page."""
-    fallback = "https://github.com/simonharrer/makethisbigger"
+    fallback = "https://github.com/simonharrer/visual-mode"
     try:
         git = ["git", "-C", str(Path(os.path.realpath(__file__)).parent)]
         rev = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, timeout=3).stdout.strip()
@@ -155,11 +158,11 @@ READY = HOME / "ready.jsonl"
 BATCHES = HOME / "batches"
 RAW = HOME / "raw"
 CONSUMED = RAW / "consumed_until"
-# Screen capture: "sck" (ScreenCaptureKit through the mtbcapture helper, which leaves makethisbigger's own widget,
+# Screen capture: "sck" (ScreenCaptureKit through the vmcapture helper, which leaves visual-mode's own widget,
 # frame and badges out of the picture) or "avfoundation" (ffmpeg alone; records whatever is on screen).
-CAPTURE = "gdigrab" if WINDOWS else os.environ.get("MAKETHISBIGGER_CAPTURE", "sck")
-SCK_SOURCE = Path(os.path.realpath(__file__)).parent / "mtbcapture.swift"
-SCK_BINARY = HOME / "bin" / "mtbcapture"
+CAPTURE = "gdigrab" if WINDOWS else os.environ.get("VISUAL_MODE_CAPTURE", "sck")
+SCK_SOURCE = Path(os.path.realpath(__file__)).parent / "vmcapture.swift"
+SCK_BINARY = HOME / "bin" / "vmcapture"
 SCK = {"ready": False, "failed": None}  # failed: why the helper cannot be used (then: avfoundation)
 MAX_CAPTURE_WIDTH = 3840
 
@@ -192,10 +195,10 @@ def emit(event: dict) -> None:
 
 
 # --------------------------------------------------------------------------------------------
-# Debug log: one line per action in ~/.makethisbigger/makethisbigger.log (rotated to .log.1 at 5 MB)
+# Debug log: one line per action in ~/.visual-mode/visual-mode.log (rotated to .log.1 at 5 MB)
 # --------------------------------------------------------------------------------------------
 
-LOG = HOME / "makethisbigger.log"
+LOG = HOME / "visual-mode.log"
 LOG_MAX = 5 * 1024 * 1024
 _log_lock = threading.Lock()
 
@@ -293,8 +296,8 @@ def system_audio_device() -> str:
 
 
 def default_audio_device() -> str:
-    """The microphone a recording uses: the one picked in the widget or with `makethisbigger audio` (if it is
-    connected), else MAKETHISBIGGER_AUDIO, else the system's default input. Read at every recording start,
+    """The microphone a recording uses: the one picked in the widget or with `visual-mode audio` (if it is
+    connected), else VISUAL_MODE_AUDIO, else the system's default input. Read at every recording start,
     so a change needs no restart."""
     picked = str(config_value("audio") or "")
     if picked == "none" or (picked and picked in audio_devices()):
@@ -339,7 +342,7 @@ def write_consumed(t: float) -> None:
 
 
 def ensure_sck() -> None:
-    """Build the mtbcapture helper when it is missing or older than its source (about 25 s, once)."""
+    """Build the vmcapture helper when it is missing or older than its source (about 25 s, once)."""
     if CAPTURE != "sck" or WINDOWS:
         return
     try:
@@ -347,16 +350,16 @@ def ensure_sck() -> None:
             raise RuntimeError(f"{SCK_SOURCE} missing")
         if not SCK_BINARY.exists() or SCK_BINARY.stat().st_mtime < SCK_SOURCE.stat().st_mtime:
             SCK_BINARY.parent.mkdir(parents=True, exist_ok=True)
-            log("mtbcapture build", source=str(SCK_SOURCE))
+            log("vmcapture build", source=str(SCK_SOURCE))
             r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", str(SCK_SOURCE), "-o", str(SCK_BINARY)],
                                capture_output=True, text=True, timeout=600)
             if r.returncode != 0:
                 raise RuntimeError(f"swiftc failed: {(r.stderr or r.stdout)[-300:]}")
         SCK["ready"] = True
-        log("mtbcapture ready", binary=str(SCK_BINARY))
+        log("vmcapture ready", binary=str(SCK_BINARY))
     except Exception as e:  # noqa: BLE001
         SCK["failed"] = str(e)
-        log_exc("mtbcapture unavailable, recording with avfoundation (makethisbigger itself shows in the video)", e)
+        log_exc("vmcapture unavailable, recording with avfoundation (visual-mode itself shows in the video)", e)
 
 
 SETTINGS_PANES = {
@@ -366,8 +369,8 @@ SETTINGS_PANES = {
 
 
 def permission_problems() -> list[dict]:
-    """What keeps makethisbigger from recording properly, for the widget's banner: missing Screen Recording or
-    Microphone permission (granted to the app makethisbigger was started from, e.g. the terminal), or a
+    """What keeps visual-mode from recording properly, for the widget's banner: missing Screen Recording or
+    Microphone permission (granted to the app visual-mode was started from, e.g. the terminal), or a
     ScreenCaptureKit helper that cannot capture."""
     problems = []
     if WINDOWS:  # no permission system to ask; only the skill check applies
@@ -380,7 +383,7 @@ def permission_problems() -> list[dict]:
         import Quartz
 
         if not Quartz.CGPreflightScreenCaptureAccess():
-            problems.append({"kind": "screen", "text": "Allow Screen Recording for the app makethisbigger runs in"})
+            problems.append({"kind": "screen", "text": "Allow Screen Recording for the app visual-mode runs in"})
     except Exception as e:  # noqa: BLE001
         log("permission check failed", what="screen", error=repr(e))
     if default_audio_device() != "none":
@@ -389,11 +392,11 @@ def permission_problems() -> list[dict]:
 
             # 3 = authorized; 0 = not asked yet (the first recording asks), 1/2 = restricted/denied
             if AV.AVCaptureDevice.authorizationStatusForMediaType_(AV.AVMediaTypeAudio) in (1, 2):
-                problems.append({"kind": "microphone", "text": "Allow the Microphone for the app makethisbigger runs in"})
+                problems.append({"kind": "microphone", "text": "Allow the Microphone for the app visual-mode runs in"})
         except Exception as e:  # noqa: BLE001
             log("permission check failed", what="microphone", error=repr(e))
     if SCK["failed"] and not problems:
-        problems.append({"kind": "screen", "text": "Screen capture falls back: makethisbigger shows in the video"})
+        problems.append({"kind": "screen", "text": "Screen capture falls back: visual-mode shows in the video"})
     if not problems:
         try:
             skill = skill_problem()
@@ -435,7 +438,7 @@ class Recorder:
         self.screen = screen
         self.audio = audio
         self.proc: subprocess.Popen | None = None
-        self.helper: subprocess.Popen | None = None  # mtbcapture, when capturing with ScreenCaptureKit
+        self.helper: subprocess.Popen | None = None  # vmcapture, when capturing with ScreenCaptureKit
         self.capture = "avfoundation"
         self.started_at = now()
         self.stopped_at: float | None = None
@@ -457,7 +460,7 @@ class Recorder:
 
     def start_windows(self) -> None:
         """Experimental (Windows): ffmpeg's gdigrab for the display and DirectShow for the microphone.
-        makethisbigger's own window is asked to stay out of captures (see WindowsPlatform)."""
+        visual-mode's own window is asked to stay out of captures (see WindowsPlatform)."""
         x, y, w, h = self.screen["pixels"]
         cmd = [FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostats", "-y",
                "-f", "gdigrab", "-framerate", str(FPS), "-draw_mouse", "1",
@@ -518,7 +521,7 @@ class Recorder:
             screen=f"{self.screen['index']}:{self.screen.get('label', '')}", audio=self.audio)
 
     def start_sck(self) -> None:
-        """ScreenCaptureKit: mtbcapture writes raw frames into a FIFO that ffmpeg reads, without makethisbigger's
+        """ScreenCaptureKit: vmcapture writes raw frames into a FIFO that ffmpeg reads, without visual-mode's
         own windows; ffmpeg adds the microphone and cuts the chunks as before."""
         self.capture = "sck"
         width, height = capture_size(self.screen)
@@ -551,7 +554,7 @@ class Recorder:
         self.helper = subprocess.Popen(
             [str(SCK_BINARY), "--display", str(self.screen["id"]), "--width", str(width), "--height", str(height),
              "--fps", str(FPS), "--exclude-pid", str(os.getpid()), "--out", str(fifo)],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(self.dir / "mtbcapture.log").open("w"))
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(self.dir / "vmcapture.log").open("w"))
         log("recorder start", rec=self.name, pid=self.proc.pid, helper=self.helper.pid, capture="sck",
             size=f"{width}x{height}", screen=f"{self.screen['id']}:{self.screen.get('label', '')}", audio=self.audio)
 
@@ -560,14 +563,14 @@ class Recorder:
             if self.helper.returncode != 0 and not SCK["failed"] and self.stopped_at is None:
                 # cannot capture (e.g. no permission): every later recorder falls back to avfoundation.
                 # A helper that was stopped on purpose (pause, screen switch) may end with a signal: no failure.
-                SCK["failed"] = self.helper_tail() or f"mtbcapture exited with {self.helper.returncode}"
-                log("mtbcapture failed, falling back to avfoundation", rec=self.name, error=SCK["failed"])
+                SCK["failed"] = self.helper_tail() or f"vmcapture exited with {self.helper.returncode}"
+                log("vmcapture failed, falling back to avfoundation", rec=self.name, error=SCK["failed"])
             return False
         return bool(self.proc and self.proc.poll() is None)
 
     def helper_tail(self) -> str:
         try:
-            return " | ".join((self.dir / "mtbcapture.log").read_text(errors="replace").strip().splitlines()[-2:])
+            return " | ".join((self.dir / "vmcapture.log").read_text(errors="replace").strip().splitlines()[-2:])
         except OSError:
             return ""
 
@@ -1115,7 +1118,7 @@ class Controller:
             except Exception as e:  # noqa: BLE001
                 log_exc("batch processing failed", e, batch=job["no"])
                 kept = keep_raw(job, d)
-                hint = f"; raw video kept, retry with: makethisbigger retry {job['no']}" if kept else ""
+                hint = f"; raw video kept, retry with: visual-mode retry {job['no']}" if kept else ""
                 emit({"batch": job["no"], "error": f"{type(e).__name__}: {e}{hint}", "t": now()})
                 job["entry"]["state"] = "failed"
                 self.status = f"Batch {job['no']} failed: {e}"[:140]
@@ -1176,7 +1179,7 @@ class Controller:
 
 
 def save_job(job: dict, d: Path) -> None:
-    """What a batch is made of, so that it can be processed again (makethisbigger retry)."""
+    """What a batch is made of, so that it can be processed again (visual-mode retry)."""
     keep = {k: job[k] for k in ("no", "t0", "t1", "samples", "apps", "manual", "recovered", "parts", "deliver") if k in job}
     (d / "job.json").write_text(json.dumps(keep, ensure_ascii=False))
 
@@ -1271,8 +1274,8 @@ _last_language: str | None = None  # the language of the last transcript, the fa
 
 
 def languages() -> list[str]:
-    """The languages whisper may pick from; empty means any. `makethisbigger languages` sets them (config.json,
-    read on every batch), else MAKETHISBIGGER_LANG or MAKETHISBIGGER_LANGUAGES."""
+    """The languages whisper may pick from; empty means any. `visual-mode languages` sets them (config.json,
+    read on every batch), else VISUAL_MODE_LANG or VISUAL_MODE_LANGUAGES."""
     try:
         value = json.loads(CONFIG.read_text()).get("languages")
     except (OSError, ValueError):
@@ -1291,13 +1294,13 @@ def deliver_mode() -> dict:
     the default branch per batch), {"mode": "main"} (commit to the default branch and push),
     {"mode": "branch", "target": "<branch or #PR>"} (every batch onto that branch and its pull request) or
     {"mode": "none"} (no instructions: the batch says nothing about branches, commits or pull requests).
-    Set with `makethisbigger deliver` or the widget's Deliver picker; stored as "pr", "main", "none" or
+    Set with `visual-mode deliver` or the widget's Deliver picker; stored as "pr", "main", "none" or
     "branch:<target>"."""
     try:
         value = str(json.loads(CONFIG.read_text()).get("deliver") or "")
     except (OSError, ValueError):
         value = ""
-    value = value or os.environ.get("MAKETHISBIGGER_DELIVER", "pr")
+    value = value or os.environ.get("VISUAL_MODE_DELIVER", "pr")
     if value.startswith("branch:") and value[len("branch:"):].strip():
         return {"mode": "branch", "target": value[len("branch:"):].strip()}
     return {"mode": value if value in ("pr", "main", "none") else "pr"}
@@ -1317,18 +1320,18 @@ def config_value(key: str, default=None):
 
 def cursor_ring_shown() -> bool:
     """Whether a red ring follows the mouse cursor on screen. Toggled with the cursor button in the widget or
-    `makethisbigger ring on|off`."""
+    `visual-mode ring on|off`."""
     return bool(config_value("cursor_ring", False))
 
 
 def overlay_note_shown() -> bool:
     """Whether the recorded display shows its note ("Ready …", "● REC …", "Not recorded" on the others).
-    The coloured frame stays either way. Toggled with the eye in the widget or `makethisbigger note on|off`."""
+    The coloured frame stays either way. Toggled with the eye in the widget or `visual-mode note on|off`."""
     return bool(config_value("overlay_note", True))
 
 
 def remember_workdir() -> None:
-    """Remember the git repository Claude runs makethisbigger from, for the Deliver picker's suggestions."""
+    """Remember the git repository Claude runs visual-mode from, for the Deliver picker's suggestions."""
     try:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                              timeout=5).stdout.strip()
@@ -1666,7 +1669,7 @@ def process_batch(job: dict, d: Path) -> dict:
         return lines
 
     out = [
-        f"# makethisbigger batch {no}",
+        f"# visual-mode batch {no}",
         "",
         f"- Recorded {time.strftime('%H:%M:%S', time.localtime(t0))} to "
         f"{time.strftime('%H:%M:%S', time.localtime(t1))} ({int(rec_s)} s recorded"
@@ -1686,7 +1689,7 @@ def process_batch(job: dict, d: Path) -> dict:
     if deliver["mode"] != "none":  # "none": the batch carries no word about branches, commits or pull requests
         out.append(f"- Deliver: {deliver_label(deliver)} (the mode when this batch was sent; `deliver` in the event)")
     if job.get("recovered"):
-        out.append("- Recovered: recorded in an earlier makethisbigger run that ended before this was sent "
+        out.append("- Recovered: recorded in an earlier visual-mode run that ended before this was sent "
                    "(crash or quit). Cursor data was not kept, so there are no pointing frames.")
     out += ["", "## Timeline", ""]
     by_speech: dict[int, list] = {}
@@ -1896,7 +1899,7 @@ def run_app_tk(plat) -> None:
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), api_handler(ctl, lambda: root.after(0, shutdown)))
     except OSError:
-        print(f"makethisbigger already running on port {PORT}", file=sys.stderr)
+        print(f"visual-mode already running on port {PORT}", file=sys.stderr)
         sys.exit(1)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -1987,7 +1990,7 @@ def run_app_tk(plat) -> None:
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: root.after(0, shutdown))
-    print(f"makethisbigger running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
+    print(f"visual-mode running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
     log("app started", pid=os.getpid(), build=BUILD, screen=ctl.screen and ctl.screen["label"],
         audio=default_audio_device())
     tick()
@@ -2072,7 +2075,7 @@ def run_app() -> None:
     threading.excepthook = _log_uncaught
     leftovers = sorted(p.name for p in RAW.glob("*")) if RAW.exists() else []
     log("app starting", pid=os.getpid(), leftover_raw=",".join(leftovers) or "none")
-    threading.Thread(target=ensure_sck, daemon=True, name="mtbcapture-build").start()
+    threading.Thread(target=ensure_sck, daemon=True, name="vmcapture-build").start()
     ctl = Controller()  # recovers what an earlier run left in RAW; never wipe it here
 
     def screen_info(s) -> dict:
@@ -2112,7 +2115,7 @@ def run_app() -> None:
         w.setHasShadow_(False)
         w.setIgnoresMouseEvents_(True)
         w.setLevel_(K.NSStatusWindowLevel)
-        if os.environ.get("MAKETHISBIGGER_SHOW_IN_CAPTURES") != "1":  # 1: other recorders see the frames (to film a demo)
+        if os.environ.get("VISUAL_MODE_SHOW_IN_CAPTURES") != "1":  # 1: other recorders see the frames (to film a demo)
             w.setSharingType_(K.NSWindowSharingNone)
         w.setCollectionBehavior_(K.NSWindowCollectionBehaviorCanJoinAllSpaces
                                  | K.NSWindowCollectionBehaviorStationary
@@ -2174,7 +2177,7 @@ def run_app() -> None:
     def make_cursor_ring():
         """A small click-through window with the red ring; the widget moves it along with the mouse cursor.
         Unlike the frames and badges it is not hidden from other apps, so a shared screen shows where you point.
-        makethisbigger's own recording leaves the app's windows out and draws its ring into the frames itself."""
+        visual-mode's own recording leaves the app's windows out and draws its ring into the frames itself."""
         w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             K.NSMakeRect(0, 0, RING_BOX, RING_BOX), K.NSWindowStyleMaskBorderless, K.NSBackingStoreBuffered, False)
         w.setReleasedWhenClosed_(False)
@@ -2244,15 +2247,15 @@ def run_app() -> None:
                                 if others or fr(s) == tuple(target["frame"])]
             widget_panel.orderFrontRegardless()
 
-    class MakeThisBiggerPanel(K.NSPanel):
+    class VisualModePanel(K.NSPanel):
         def canBecomeKeyWindow(self):
             return True
 
-    class MakeThisBiggerDragView(K.NSVisualEffectView):
+    class VisualModeDragView(K.NSVisualEffectView):
         def mouseDown_(self, ev):
             self.window().performWindowDragWithEvent_(ev)
 
-    class MakeThisBiggerButton(K.NSButton):
+    class VisualModeButton(K.NSButton):
         def acceptsFirstMouse_(self, ev):
             return True
 
@@ -2267,7 +2270,7 @@ def run_app() -> None:
         return img.imageWithSymbolConfiguration_(cfg)
 
     def logo_image(size: float, tile: bool = False, ring_rgb: tuple = (1.0, 0.118, 0.118), with_ring: bool = True):
-        """makethisbigger's mark: the red ring it draws around the cursor, with the cursor in its centre.
+        """visual-mode's mark: the red ring it draws around the cursor, with the cursor in its centre.
         tile=True puts it on a dark rounded square (the application icon). Same shapes as
         media/icons/favicon.svg and icon.svg, in a 64-unit square."""
         cx, cy, r, ring, halo, k, edge = (32, 31, 17, 5.6, 1.8, 1.0, 1.9) if tile else (32, 30, 21, 6.4, 2.0, 1.22, 2.6)
@@ -2306,10 +2309,10 @@ def run_app() -> None:
     def style_button(b, title, sym, bg, fg, enabled):
         """Colour a self-drawn button; only touches it when its state changes."""
         key = (title, sym, enabled)
-        if getattr(b, "mtb_key", None) == key:
+        if getattr(b, "vm_key", None) == key:
             return
-        b.mtb_key = key
-        b.mtb_enabled = enabled  # not setEnabled_: AppKit would fade the icon a second time
+        b.vm_key = key
+        b.vm_enabled = enabled  # not setEnabled_: AppKit would fade the icon a second time
         b.layer().setBackgroundColor_(bg.CGColor())
         para = K.NSMutableParagraphStyle.alloc().init()
         para.setAlignment_(K.NSTextAlignmentCenter)
@@ -2324,7 +2327,7 @@ def run_app() -> None:
 
     COMPACT_HEIGHT = 88
 
-    class MakeThisBiggerUI(K.NSObject):
+    class VisualModeUI(K.NSObject):
         def build(self):
             W, H = 340, 342
             self.W, self.H = W, H
@@ -2338,7 +2341,7 @@ def run_app() -> None:
             except (OSError, ValueError, TypeError, KeyError, IndexError):
                 pass
             self.saved_pos = None
-            p = MakeThisBiggerPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            p = VisualModePanel.alloc().initWithContentRect_styleMask_backing_defer_(
                 rect, K.NSWindowStyleMaskBorderless | K.NSWindowStyleMaskNonactivatingPanel,
                 K.NSBackingStoreBuffered, False)
             p.setLevel_(K.NSStatusWindowLevel)
@@ -2351,7 +2354,7 @@ def run_app() -> None:
             p.setBackgroundColor_(K.NSColor.clearColor())
             p.setHasShadow_(True)
             p.setAppearance_(K.NSAppearance.appearanceNamed_(K.NSAppearanceNameDarkAqua))
-            v = MakeThisBiggerDragView.alloc().initWithFrame_(K.NSMakeRect(0, 0, W, H))
+            v = VisualModeDragView.alloc().initWithFrame_(K.NSMakeRect(0, 0, W, H))
             v.setMaterial_(K.NSVisualEffectMaterialHUDWindow)
             v.setBlendingMode_(K.NSVisualEffectBlendingModeBehindWindow)
             v.setState_(K.NSVisualEffectStateActive)
@@ -2393,7 +2396,7 @@ def run_app() -> None:
                 return t
 
             def icon_button(rect, sym, size, tint, action, tip):
-                b = MakeThisBiggerButton.alloc().initWithFrame_(rect)
+                b = VisualModeButton.alloc().initWithFrame_(rect)
                 b.setBordered_(False)
                 b.setImage_(symbol(sym, size))
                 b.setImagePosition_(K.NSImageOnly)
@@ -2437,7 +2440,7 @@ def run_app() -> None:
             v.addSubview_(mark)
             def capsule(rect, action, tip):
                 # self-drawn button: keeps its colours although the panel is never the key window
-                b = MakeThisBiggerButton.alloc().initWithFrame_(rect)
+                b = VisualModeButton.alloc().initWithFrame_(rect)
                 b.setBordered_(False)
                 b.setWantsLayer_(True)
                 b.layer().setCornerRadius_(8)
@@ -2550,7 +2553,7 @@ def run_app() -> None:
                 self.hist.append(label(R(30, top, W - 42, 15), 11, secondary, mono=True))
 
             # footer: build + quit
-            self.build_lbl = MakeThisBiggerButton.alloc().initWithFrame_(R(12, H - 23, W - 60 - 104, 14))
+            self.build_lbl = VisualModeButton.alloc().initWithFrame_(R(12, H - 23, W - 60 - 104, 14))
             self.build_lbl.setBordered_(False)
             self.build_lbl.setAlignment_(K.NSTextAlignmentLeft)
             self.build_lbl.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_(BUILD, {
@@ -2559,25 +2562,25 @@ def run_app() -> None:
             self.build_lbl.setTarget_(self)
             self.build_lbl.setAction_("onBuild:")
             v.addSubview_(self.build_lbl)
-            site = MakeThisBiggerButton.alloc().initWithFrame_(R(W - 12 - 20 - 8 - 100, H - 24, 100, 16))
+            site = VisualModeButton.alloc().initWithFrame_(R(W - 12 - 20 - 8 - 100, H - 24, 100, 16))
             site.setBordered_(False)
-            site.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_("makethisbigger.com", {
+            site.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_("visual-mode.com", {
                 K.NSFontAttributeName: K.NSFont.systemFontOfSize_(10), K.NSForegroundColorAttributeName: secondary,
                 K.NSUnderlineStyleAttributeName: K.NSUnderlineStyleSingle}))
             site.setAlignment_(K.NSTextAlignmentRight)
             site.setTarget_(self)
             site.setAction_("onWebsite:")
-            site.setToolTip_("Open makethisbigger.com")
+            site.setToolTip_("Open visual-mode.com")
             v.addSubview_(site)
             self.build_lbl.setToolTip_("When the running version was built (file time · git commit,"
                                        " + = uncommitted changes). Click to open it on GitHub.")
             self.quit = icon_button(R(W - 12 - 20, H - 25, 20, 18), "power", 12, tertiary, "onQuit:",
-                                    "Quit makethisbigger")
+                                    "Quit visual-mode")
             self.quit_armed = 0.0
 
             # menu-bar icon: the mark, grey and red while recording; its menu shows or hides the widget
             self.statusitem = K.NSStatusBar.systemStatusBar().statusItemWithLength_(K.NSVariableStatusItemLength)
-            self.statusitem.button().setToolTip_(f"{TOOL_LABEL} · makethisbigger")
+            self.statusitem.button().setToolTip_(f"{TOOL_LABEL} · visual-mode")
             menu = K.NSMenu.alloc().init()
             menu.setAutoenablesItems_(False)
 
@@ -2592,8 +2595,8 @@ def run_app() -> None:
             self.mi_rec = menu_item("Record", "onMenuRec:")
             self.mi_send = menu_item("Send", "onMenuSend:")
             menu.addItem_(K.NSMenuItem.separatorItem())
-            menu_item("makethisbigger.com", "onWebsite:")
-            menu_item("Quit makethisbigger", "onMenuQuit:")
+            menu_item("visual-mode.com", "onWebsite:")
+            menu_item("Quit visual-mode", "onMenuQuit:")
             self.statusitem.setMenu_(menu)
             self.status_key = None
             self.n = 0
@@ -2608,14 +2611,14 @@ def run_app() -> None:
 
         # -- actions ---------------------------------------------------------------------------
         def onRec_(self, sender):
-            log("ui click: record/pause", enabled=getattr(sender, "mtb_enabled", True))
-            if not getattr(sender, "mtb_enabled", True):
+            log("ui click: record/pause", enabled=getattr(sender, "vm_enabled", True))
+            if not getattr(sender, "vm_enabled", True):
                 return
             self.act(self.rec, "Pausing…" if ctl.recording else "Starting…", ctl.toggle)
 
         def onSend_(self, sender):
-            log("ui click: send", enabled=getattr(sender, "mtb_enabled", True))
-            if not getattr(sender, "mtb_enabled", True):
+            log("ui click: send", enabled=getattr(sender, "vm_enabled", True))
+            if not getattr(sender, "vm_enabled", True):
                 return
             self.act(self.send, "Sending…", lambda: ctl.send(manual=True))
 
@@ -2678,7 +2681,7 @@ def run_app() -> None:
 
         @objc.python_method
         def syncShortcuts(self):
-            """Global shortcuts for record/pause and send, as set with `makethisbigger shortcut`."""
+            """Global shortcuts for record/pause and send, as set with `visual-mode shortcut`."""
             wanted = {a: shortcut_setting(a) for a in SHORTCUT_ACTIONS}
             if self.hotkeys is None:
                 if not any(wanted.values()):
@@ -2753,7 +2756,7 @@ def run_app() -> None:
                 self.ringwin.orderFrontRegardless()
                 # Follow the cursor without delay: move the ring on every mouse event (they arrive at the
                 # mouse's own rate, well above the display's), not on a polling tick. Events over other apps
-                # come through the global monitor, events over makethisbigger's own windows through the local
+                # come through the global monitor, events over visual-mode's own windows through the local
                 # one. The timer is only the safety net for anything neither delivers.
                 moves = (K.NSEventMaskMouseMoved | K.NSEventMaskLeftMouseDragged
                          | K.NSEventMaskRightMouseDragged | K.NSEventMaskOtherMouseDragged)
@@ -2888,7 +2891,7 @@ def run_app() -> None:
 
         def onWebsite_(self, sender):
             log("ui click: website")
-            subprocess.Popen(["open", "https://makethisbigger.com"])
+            subprocess.Popen(["open", "https://visual-mode.com"])
 
         def onPermissions_(self, sender):
             problems = ctl.permission_problems
@@ -2904,8 +2907,8 @@ def run_app() -> None:
             subprocess.Popen(["open", SETTINGS_PANES.get(kind, SETTINGS_PANES["screen"])])
 
         def onDiscard_(self, sender):
-            log("ui click: discard", enabled=getattr(sender, "mtb_enabled", True))
-            if not getattr(sender, "mtb_enabled", True):
+            log("ui click: discard", enabled=getattr(sender, "vm_enabled", True))
+            if not getattr(sender, "vm_enabled", True):
                 return
             self.act(self.drop, "Discarding…", ctl.discard)
 
@@ -3127,7 +3130,7 @@ def run_app() -> None:
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
-        print(f"makethisbigger already running on port {PORT}", file=sys.stderr)
+        print(f"visual-mode already running on port {PORT}", file=sys.stderr)
         log("app start aborted: port in use", port=PORT)
         sys.exit(1)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -3135,7 +3138,7 @@ def run_app() -> None:
     app = K.NSApplication.sharedApplication()
     app.setActivationPolicy_(K.NSApplicationActivationPolicyAccessory)
     app.setApplicationIconImage_(logo_image(256, tile=True))  # shown in the app's dialogs
-    ui = MakeThisBiggerUI.alloc().init().build()
+    ui = VisualModeUI.alloc().init().build()
     ctl.update_screens(all_screens())
     start_id = screen_info(ui.panel.screen() or K.NSScreen.mainScreen())["id"]
     try:  # remember the last picked screen across restarts (if still connected)
@@ -3152,7 +3155,7 @@ def run_app() -> None:
     K.NSRunLoop.currentRunLoop().addTimer_forMode_(timer, K.NSRunLoopCommonModes)
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: shutdown())
-    print(f"makethisbigger running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
+    print(f"visual-mode running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
     log("app started", pid=os.getpid(), build=BUILD, screen=ctl.screen and ctl.screen["label"],
         audio=default_audio_device())
     app.run()
@@ -3273,7 +3276,7 @@ class HotKeys:
         number = SHORTCUT_ACTIONS.index(action) + 1
         self.callbacks[number] = callback
         ref = self.ct.c_void_p()
-        status = self.lib.RegisterEventHotKey(key, flags, self.HotKeyID(int.from_bytes(b"mtbg", "big"), number),
+        status = self.lib.RegisterEventHotKey(key, flags, self.HotKeyID(int.from_bytes(b"vmod", "big"), number),
                                               self.lib.GetApplicationEventTarget(), 0, self.ct.byref(ref))
         if status != 0:
             return f"the shortcut {text} is taken by another app or the system (status {status})"
@@ -3281,7 +3284,7 @@ class HotKeys:
         return None
 
 
-# -- the agent skill: SKILL.md tells a coding agent how to work with makethisbigger ---------------------
+# -- the agent skill: SKILL.md tells a coding agent how to work with visual-mode ---------------------
 SKILL_SOURCE = Path(os.path.realpath(__file__)).parent / "skill" / "SKILL.md"
 SKILL_HOMES = {  # where coding agents read personal skills from
     "claude": (Path.home() / ".claude" / "skills", "Claude Code", (".claude",)),
@@ -3318,7 +3321,7 @@ def skill_problem() -> str | None:
     if any(s["state"] in ("outdated", "old name") for s in states):
         return "The agent skill is outdated: update it, then let your agent read it again"
     if not any(s["state"] == "current" for s in states):
-        return "The agent skill is not installed: your coding agent does not know makethisbigger yet"
+        return "The agent skill is not installed: your coding agent does not know visual-mode yet"
     return None
 
 
@@ -3369,19 +3372,19 @@ def cmd_skill(argv: list[str]) -> None:
         return
     if sub == "install":
         for line in skill_install(argv[3] if len(argv) > 3 else None) or ["no coding agent found: name a target, "
-                                                                           "e.g. makethisbigger skill install claude"]:
+                                                                           "e.g. visual-mode skill install claude"]:
             print(line)
         return
     if sub != "status":
-        sys.exit("usage: makethisbigger skill [status | install [claude | agents | <skills folder>] | show]")
+        sys.exit("usage: visual-mode skill [status | install [claude | agents | <skills folder>] | show]")
     for s in skill_status():
         note = "" if s["state"] != "missing" or s["agent_found"] else " (no such agent found here)"
         print(f"{s['state']:9}  {s['agents']}: {s['path'].replace(str(Path.home()), '~', 1)}{note}")
     problem = skill_problem()
     if problem:
-        print(f"{problem}. Run: makethisbigger skill install")
+        print(f"{problem}. Run: visual-mode skill install")
         sys.exit(1)
-    print("The skill is active: an agent that reads one of the current copies can use makethisbigger.")
+    print("The skill is active: an agent that reads one of the current copies can use visual-mode.")
 
 
 def running() -> bool:
@@ -3394,7 +3397,7 @@ def running() -> bool:
 
 def cmd_launch() -> None:
     if running():
-        print("makethisbigger already running")
+        print("visual-mode already running")
         return
     HOME.mkdir(parents=True, exist_ok=True)
     log = (HOME / "app.log").open("a")
@@ -3407,14 +3410,14 @@ def cmd_launch() -> None:
             break
         time.sleep(0.2)
     else:
-        sys.exit(f"makethisbigger did not come up, see {HOME / 'app.log'}")
+        sys.exit(f"visual-mode did not come up, see {HOME / 'app.log'}")
     for _ in range(25):  # the widget refreshes 30 times a second once it is up
         age = ui_tick_age()
         if age is not None and age < 2:
-            print(f"makethisbigger running (log: {HOME / 'app.log'}, actions: {LOG})")
+            print(f"visual-mode running (log: {HOME / 'app.log'}, actions: {LOG})")
             return
         time.sleep(0.2)
-    sys.exit(f"makethisbigger is up but its widget does not refresh, see {LOG} and {HOME / 'app.log'}")
+    sys.exit(f"visual-mode is up but its widget does not refresh, see {LOG} and {HOME / 'app.log'}")
 
 
 def ui_tick_age() -> float | None:
@@ -3443,9 +3446,9 @@ def cmd_watch(once: bool = False) -> None:
     READY.touch()
     seen = int(cursor.read_text() or 0) if cursor.exists() else len(READY.read_text().splitlines())
     alive, last_check, frozen, idle_since = running(), 0.0, False, None
-    print(f"MAKETHISBIGGER watching (app {'running' if alive else 'NOT running'})", flush=True)
+    print(f"VISUAL-MODE watching (app {'running' if alive else 'NOT running'})", flush=True)
     if any(s["state"] in ("outdated", "old name") for s in skill_status()):
-        print("MAKETHISBIGGER NOTE the installed skill is outdated: run `makethisbigger skill install`, then read "
+        print("VISUAL-MODE NOTE the installed skill is outdated: run `visual-mode skill install`, then read "
               "the skill again", flush=True)
     while True:
         lines = READY.read_text().splitlines()
@@ -3455,9 +3458,9 @@ def cmd_watch(once: bool = False) -> None:
             except ValueError:
                 continue
             if e.get("error"):
-                print(f"MAKETHISBIGGER ERROR batch {e.get('batch', '-')}: {e['error']}", flush=True)
+                print(f"VISUAL-MODE ERROR batch {e.get('batch', '-')}: {e['error']}", flush=True)
             elif e.get("timeline"):
-                print(f"MAKETHISBIGGER BATCH {e['batch']} ready ({e['seconds']}s, {e['moments']} moments): "
+                print(f"VISUAL-MODE BATCH {e['batch']} ready ({e['seconds']}s, {e['moments']} moments): "
                       f"{e['timeline']} :: \"{e['speech'][:160]}\"", flush=True)
         if len(lines) != seen:
             seen = len(lines)
@@ -3470,7 +3473,7 @@ def cmd_watch(once: bool = False) -> None:
             last_check = time.time()
             ok = running()
             if alive and not ok:
-                print("MAKETHISBIGGER app stopped running (watch exits)", flush=True)
+                print("VISUAL-MODE app stopped running (watch exits)", flush=True)
                 return
             alive = ok
             # Nothing can arrive while no screen is picked and nothing is recorded, unsent or in the works: after a
@@ -3478,7 +3481,7 @@ def cmd_watch(once: bool = False) -> None:
             if ok and watch_idle():
                 idle_since = idle_since or time.time()
                 if time.time() - idle_since > WATCH_IDLE_EXIT:
-                    print(f"MAKETHISBIGGER idle: no screen selected and nothing unsent for {WATCH_IDLE_EXIT // 60} min "
+                    print(f"VISUAL-MODE idle: no screen selected and nothing unsent for {WATCH_IDLE_EXIT // 60} min "
                           "(watch exits; re-arm when a screen is picked)", flush=True)
                     return
             else:
@@ -3488,7 +3491,7 @@ def cmd_watch(once: bool = False) -> None:
                 age = None
             if age is not None and age > 10 and not frozen:
                 frozen = True  # the widget stopped refreshing: clicks may go unseen
-                print(f"MAKETHISBIGGER ERROR widget not refreshing for {age:.0f}s (see {LOG})", flush=True)
+                print(f"VISUAL-MODE ERROR widget not refreshing for {age:.0f}s (see {LOG})", flush=True)
             elif age is not None and age < 2:
                 frozen = False
         time.sleep(0.5)
@@ -3514,7 +3517,7 @@ def main(argv: list[str]) -> None:
             if len(argv) > 2:
                 value = argv[2].strip().lower()
                 if value not in ("auto", "any") and not re.fullmatch(r"[a-z]{2,3}(,[a-z]{2,3})*", value.replace(" ", "")):
-                    sys.exit("usage: makethisbigger languages <codes, e.g. en,de | auto>")
+                    sys.exit("usage: visual-mode languages <codes, e.g. en,de | auto>")
                 set_config("languages", value.replace(" ", ""))
             print(",".join(languages()) or "auto (any language)")
             return
@@ -3526,7 +3529,7 @@ def main(argv: list[str]) -> None:
                 elif mode in ("pr", "main", "none"):
                     set_config("deliver", mode)
                 else:
-                    sys.exit("usage: makethisbigger deliver pr | main | branch <branch or #PR> | none")
+                    sys.exit("usage: visual-mode deliver pr | main | branch <branch or #PR> | none")
             print(deliver_label(deliver_mode()))
             return
         elif cmd == "note":
@@ -3534,7 +3537,7 @@ def main(argv: list[str]) -> None:
             if arg in ("on", "off", "toggle"):
                 set_config("overlay_note", (not overlay_note_shown()) if arg == "toggle" else arg == "on")
             elif arg:
-                sys.exit("usage: makethisbigger note [on | off | toggle]")
+                sys.exit("usage: visual-mode note [on | off | toggle]")
             print("note shown" if overlay_note_shown() else "note hidden (the frame stays)")
             return
         elif cmd == "compact":
@@ -3543,13 +3546,13 @@ def main(argv: list[str]) -> None:
             if arg in ("on", "off", "toggle"):
                 set_config("compact", (not now_compact) if arg == "toggle" else arg == "on")
             elif arg:
-                sys.exit("usage: makethisbigger compact [on | off | toggle]")
+                sys.exit("usage: visual-mode compact [on | off | toggle]")
             print("widget compact" if config_value("compact", False) else "widget whole")
             return
         elif cmd == "shortcut":
             if len(argv) > 2:
                 if argv[2] not in SHORTCUT_ACTIONS or len(argv) < 4:
-                    sys.exit("usage: makethisbigger shortcut [record | send <keys, e.g. ctrl+alt+r | off>]")
+                    sys.exit("usage: visual-mode shortcut [record | send <keys, e.g. ctrl+alt+r | off>]")
                 try:
                     parsed = parse_shortcut("+".join(argv[3:]))
                 except ValueError as e:
@@ -3581,7 +3584,7 @@ def main(argv: list[str]) -> None:
             if arg in ("on", "off", "toggle"):
                 set_config("cursor_ring", (not cursor_ring_shown()) if arg == "toggle" else arg == "on")
             elif arg:
-                sys.exit("usage: makethisbigger ring [on | off | toggle]")
+                sys.exit("usage: visual-mode ring [on | off | toggle]")
             print("cursor ring on" if cursor_ring_shown() else "cursor ring off")
             return
         elif cmd == "workdir":
@@ -3590,11 +3593,11 @@ def main(argv: list[str]) -> None:
                 if not os.path.isdir(path):
                     sys.exit(f"not a directory: {path}")
                 set_config("workdir", path)
-            print(config_value("workdir") or "not set (makethisbigger launch / watch remember the git repository they run in)")
+            print(config_value("workdir") or "not set (visual-mode launch / watch remember the git repository they run in)")
             return
         elif cmd == "retry":
             if len(argv) < 3 or not argv[2].isdigit():
-                sys.exit("usage: makethisbigger retry <batch number>")
+                sys.exit("usage: visual-mode retry <batch number>")
             r = api("POST", f"/retry?batch={int(argv[2])}")
         elif cmd == "auto":
             arg = argv[2] if len(argv) > 2 else "off"
@@ -3618,7 +3621,7 @@ def main(argv: list[str]) -> None:
             print(__doc__)
             return
     except urllib.error.URLError:
-        sys.exit("makethisbigger is not running (start it with: makethisbigger launch)")
+        sys.exit("visual-mode is not running (start it with: visual-mode launch)")
     print(json.dumps(r, indent=2, ensure_ascii=False))
 
 

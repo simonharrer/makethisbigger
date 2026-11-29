@@ -1,13 +1,13 @@
 ---
 name: visual
-description: Visual input for a coding agent. Iterate on a UI or app from the user's narrated screen recordings, made with the makethisbigger tool. The user talks and points with the mouse; makethisbigger cuts this into batches (transcript + frames showing where the cursor pointed) and you, the coding agent, apply the feedback. Use when the user types /visual or asks for "visual input" or "visual mode", names the tool ("makethisbigger", "start makethisbigger", or its former name "screenfeed"), wants to give feedback by showing/talking over their screen, or asks to start/stop/send/auto-send screen feedback. Not for a plain request to enlarge something ("make this bigger"): that is ordinary feedback, not a request for this tool.
+description: Visual input for a coding agent. Iterate on a UI or app from the user's narrated screen recordings, made with the visual-mode tool. The user talks and points with the mouse; visual-mode cuts this into batches (transcript + frames showing where the cursor pointed) and you, the coding agent, apply the feedback. Use when the user types /visual or asks for "visual input" or "visual mode", names the tool ("visual-mode", "start visual mode", or a former name: "makethisbigger", "screenfeed"), wants to give feedback by showing/talking over their screen, or asks to start/stop/send/auto-send screen feedback. Not for a plain request to enlarge something ("make this bigger"): that is ordinary feedback, not a request for this tool.
 ---
 
-# /visual: visual input with makethisbigger
+# /visual: visual mode with visual-mode
 
-`makethisbigger` (see https://github.com/simonharrer/makethisbigger) records the screen the floating widget is on,
+`visual-mode` (see https://github.com/simonharrer/visual-mode) records the screen the floating widget is on,
 the microphone, and the mouse cursor. The widget has a record/pause button, **Send**, **Discard**, a display picker, auto-send (off, 30s, 1m, 2m, 5m) and a quit button.
-Each sent batch becomes `~/.makethisbigger/batches/<nnnn>-<time>/timeline.md` with:
+Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 - `SAID: "..."` lines (whisper transcript, any language, wall-clock aligned)
 - for each sentence: where the cursor rested or clicked while it was said, as a `zoom` crop and a `full` frame,
   both with a red ring around the cursor tip
@@ -18,11 +18,11 @@ Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can
 
 ## Typed `/visual`? Start right away
 
-`/visual` (or "start makethisbigger") with nothing else means: start the tool now, without asking back.
+`/visual` (or "start visual mode") with nothing else means: start the tool now, without asking back.
 
-1. `makethisbigger skill` (next section; update the skill if it says so).
-2. `makethisbigger launch`, run from the repository of the app the user is working on. The widget appears.
-3. Follow `makethisbigger watch` as described under "Feedback loop".
+1. `visual-mode skill` (next section; update the skill if it says so).
+2. `visual-mode launch`, run from the repository of the app the user is working on. The widget appears.
+3. Follow `visual-mode watch` as described under "Feedback loop".
 4. Tell the user in one line: press Record, talk while pointing, press Send.
 
 Words after the command (`/visual the checkout page`) are context for the batches that follow, not a task to
@@ -30,66 +30,66 @@ start on before the first batch arrives.
 
 ## Is this skill current?
 
-Run `makethisbigger skill` once before you start. It lists where the skill is installed (Claude Code:
+Run `visual-mode skill` once before you start. It lists where the skill is installed (Claude Code:
 `~/.claude/skills`; Codex, Gemini CLI, opencode and others: `~/.agents/skills`) and whether each copy is this
 version: `current`, `outdated`, `old name` (a skill folder of an earlier name: `makethisbigger` or `screenfeed`) or `missing`.
 Exit status 0 means the skill is active and current. If a copy is `outdated` or `old name`, tell the user, run
-`makethisbigger skill install`, and read the installed `SKILL.md` again before you go on: commands may have
-changed. `makethisbigger watch` prints `MAKETHISBIGGER NOTE the installed skill is outdated` in that case, and
+`visual-mode skill install`, and read the installed `SKILL.md` again before you go on: commands may have
+changed. `visual-mode watch` prints `VISUAL-MODE NOTE the installed skill is outdated` in that case, and
 the widget shows a banner with an Update button.
 
 ## Control (shell)
 
 ```
-makethisbigger launch            # start the widget in the background (idempotent)
-makethisbigger start | stop      # recording on/off (also the record/pause button); stop = pause,
-                             #   unsent content is kept until sent or discarded
-makethisbigger discard           # throw away everything recorded but not sent (also the Discard button)
-makethisbigger screens | screen <n|name>   # list / pick the recorded display
-makethisbigger send              # cut and send the current batch now
-makethisbigger retry <n>         # process a failed batch again from the raw video it kept
-makethisbigger deliver [pr | main | branch <name or #PR> | none]  # where batches go: new PR each (default), main,
-                             #   one branch/PR, or none (the batch carries no branch instructions)
-makethisbigger audio [<name> | default | none]  # show or pick the microphone (a close one transcribes better)
-makethisbigger languages [en,de|auto]  # spoken languages (default en,de); others are re-read in the last allowed one
-makethisbigger workdir [path]    # repo whose open PRs and branches the Deliver dialog suggests; launch/watch
-                             #   remember the git repo they run in, so run them from the app's repo
-makethisbigger note on | off     # show/hide the note on the recorded screen (also the eye in the widget);
-                             #   the coloured frame stays
-makethisbigger compact on | off  # widget small (timer and the three buttons only) or whole
-makethisbigger shortcut [record | send <keys | off>]  # system-wide shortcuts, e.g. shortcut record ctrl+alt+r
-makethisbigger ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also the cursor button)
-makethisbigger auto 60 | off     # periodic sending
-makethisbigger say "text"        # show a short status line from you in the widget
-makethisbigger watch [--once]    # one line per ready batch or error; --once ends after the next one
-makethisbigger skill             # is this skill installed and current? (exit status 0 = yes)
-makethisbigger skill install [claude | agents | <skills folder>]   # install or update it
-makethisbigger status            # JSON state
-makethisbigger quit
+visual-mode launch            # start the widget in the background (idempotent)
+visual-mode start | stop      # recording on/off (also the record/pause button); stop = pause,
+                          #   unsent content is kept until sent or discarded
+visual-mode discard           # throw away everything recorded but not sent (also the Discard button)
+visual-mode screens | screen <n|name>   # list / pick the recorded display
+visual-mode send              # cut and send the current batch now
+visual-mode retry <n>         # process a failed batch again from the raw video it kept
+visual-mode deliver [pr | main | branch <name or #PR> | none]  # where batches go: new PR each (default), main,
+                          #   one branch/PR, or none (the batch carries no branch instructions)
+visual-mode audio [<name> | default | none]  # show or pick the microphone (a close one transcribes better)
+visual-mode languages [en,de|auto]  # spoken languages (default en,de); others are re-read in the last allowed one
+visual-mode workdir [path]    # repo whose open PRs and branches the Deliver dialog suggests; launch/watch
+                          #   remember the git repo they run in, so run them from the app's repo
+visual-mode note on | off     # show/hide the note on the recorded screen (also the eye in the widget);
+                          #   the coloured frame stays
+visual-mode compact on | off  # widget small (timer and the three buttons only) or whole
+visual-mode shortcut [record | send <keys | off>]  # system-wide shortcuts, e.g. shortcut record ctrl+alt+r
+visual-mode ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also the cursor button)
+visual-mode auto 60 | off     # periodic sending
+visual-mode say "text"        # show a short status line from you in the widget
+visual-mode watch [--once]    # one line per ready batch or error; --once ends after the next one
+visual-mode skill             # is this skill installed and current? (exit status 0 = yes)
+visual-mode skill install [claude | agents | <skills folder>]   # install or update it
+visual-mode status            # JSON state
+visual-mode quit
 ```
 
 Never test with `say` or other audio playback; the user may be in a call. Only record when the user asked for it.
 
 ## Feedback loop
 
-1. `makethisbigger launch`, then follow `makethisbigger watch`. It prints one line per ready batch
-   (`MAKETHISBIGGER BATCH n ready ... :: "<speech>"`) or error (`MAKETHISBIGGER ERROR ...`). How you follow it
+1. `visual-mode launch`, then follow `visual-mode watch`. It prints one line per ready batch
+   (`VISUAL-MODE BATCH n ready ... :: "<speech>"`) or error (`VISUAL-MODE ERROR ...`). How you follow it
    depends on your harness:
    - If you can keep a command running and be woken by each line it prints, do that (Claude Code: arm a
-     Monitor with command `makethisbigger watch`, timeout 1800000 ms, description "makethisbigger batches").
-   - Otherwise run `makethisbigger watch --once` with the longest timeout your shell tool allows. It ends
+     Monitor with command `visual-mode watch`, timeout 1800000 ms, description "visual-mode batches").
+   - Otherwise run `visual-mode watch --once` with the longest timeout your shell tool allows. It ends
      after the next batch or error line: handle it, then run the command again. A timeout without a line
      counts as "expired" below.
-   When it expires, check `makethisbigger status` and re-arm only while a batch can still come: a screen is
+   When it expires, check `visual-mode status` and re-arm only while a batch can still come: a screen is
    selected (`screen` set), or something is recording, unsent, sending or processing. Otherwise do not re-arm:
    say once in chat that the watch is off until a screen is picked, and re-arm when the user asks.
-   `watch` also ends on its own: `MAKETHISBIGGER app stopped running` (the user quit the app) and
-   `MAKETHISBIGGER idle: …` (no screen and nothing unsent for 10 minutes, `MAKETHISBIGGER_WATCH_IDLE_EXIT`).
+   `watch` also ends on its own: `VISUAL-MODE app stopped running` (the user quit the app) and
+   `VISUAL-MODE idle: …` (no screen and nothing unsent for 10 minutes, `VISUAL_MODE_WATCH_IDLE_EXIT`).
    Do not re-arm after either; one short line in chat is enough.
    `watch` remembers what it printed, so re-arming does not lose or repeat batches.
 2. Tell the user they can press Rec, talk while pointing, and press Send (or turn on Auto).
 3. On each batch event:
-   - `makethisbigger say "Batch n: reading"`
+   - `visual-mode say "Batch n: reading"`
    - Read `timeline.md`. Read the `zoom` image of every SAID moment (that is what the user pointed at) and
      the `full` images when you need the context of the page. Read the END STATE frame to know the current state.
    - Decide first what kind of batch it is:
@@ -99,7 +99,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
        analysieren"), a feature idea that needs design, or remarks spread over several topics. Do not change code.
        Summarize the points in chat (one line each, with what you see in the frames), propose a scope for each
        (quick fix, own PR, analysis first, not now), recommend where to start, and ask. Show
-       `makethisbigger say "Batch n: question in terminal"`. Act when the user answers; one answer can start several
+       `visual-mode say "Batch n: question in terminal"`. Act when the user answers; one answer can start several
        PRs (in the `pr` mode, one fork per PR).
      A batch can be both: deliver the concrete remarks, and ask about the rest in the same message.
    - Map what was said + pointed at to concrete changes in the code of the app being shown
@@ -108,18 +108,18 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
    - Make the changes. Keep each batch's changes focused on what was said; do not refactor around it.
    - Deliver them as the batch says: the `Deliver:` line in `timeline.md` (and `deliver` in the event) is the
      mode when the batch was sent; the user picks it in the widget's Deliver picker or with
-     `makethisbigger deliver pr | main | branch <name or #PR> | none`. In the repository of the app being shown:
+     `visual-mode deliver pr | main | branch <name or #PR> | none`. In the repository of the app being shown:
      - **New PR per batch** (`pr`, default): **one pull request per batch**. This overrides a repository's
        habit of committing small fixes straight to main.
        1. Before editing: check `git status`. Changes that are not yours from an earlier batch: stop and
-          ask. Then `git fetch` and `git switch -c makethisbigger/batch-<n>-<short-slug> origin/<default branch>`,
+          ask. Then `git fetch` and `git switch -c visual-mode/batch-<n>-<short-slug> origin/<default branch>`,
           so every batch starts from the default branch and its PR holds only this batch.
        2. Edit, run the relevant tests (the repository's agent instructions, e.g. CLAUDE.md or AGENTS.md, say how), commit with a message that
           says what changed and why, push, and `gh pr create` with a title in the imperative and a body
           with what the user said (quoted, from the transcript), what changed, the tests run, and
           **before/after screenshots** (see below). No co-author lines.
        3. `git switch` back to the default branch, and give the PR link in chat and a short note in the
-          widget (`makethisbigger say "Batch n: PR #123 ..."`).
+          widget (`visual-mode say "Batch n: PR #123 ..."`).
        A later batch that corrects an earlier one that is still open goes onto that batch's branch and PR.
      - **Commit to main** (`main`): `git switch <default branch>` and `git pull --ff-only`, edit, run the
        relevant tests, commit, push. No pull request; describe the change and the tests in chat.
@@ -129,7 +129,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
        has no pull request yet, open one; then add a section per batch to its description (what was said,
        what changed, tests, before/after screenshots). Switch back to the default branch afterwards.
      - **No branch instructions** (`none`): the batch has no `Deliver:` line and its event no `deliver`.
-       makethisbigger then says nothing about git. Make the changes in the checkout as it is, on the branch that
+       visual-mode then says nothing about git. Make the changes in the checkout as it is, on the branch that
        is checked out, and leave branching, committing, pushing and pull requests to what the user says (in
        the batch or in chat) and to the repository's own instructions. Without either, do not commit: say
        in chat what you changed and which tests you ran.
@@ -145,9 +145,9 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
      `> [!WARNING]` followed by `> **Database migration:** <file>: <what it does, e.g. adds column x to table y>`
      and whether it is additive and rollout-safe. With several batches on one PR, the note stays at the top.
      In the `main` mode, say it first in chat. A fork reports it back, and the chat summary and widget note
-     mention it (`makethisbigger say "Batch n: PR #123 (DB migration) ..."`).
+     mention it (`visual-mode say "Batch n: PR #123 (DB migration) ..."`).
      A batch with nothing to change (no speech, only clicking) gets no commit and no PR.
-   - `makethisbigger say "Batch n: <what changed, max ~60 chars>"` so the user sees it on screen,
+   - `visual-mode say "Batch n: <what changed, max ~60 chars>"` so the user sees it on screen,
      and give a short summary in chat. If a remark is ambiguous, ask in chat and say so in the widget
      ("Batch n: question in terminal").
    - If the app needs a reload/rebuild to show the change, do it (or tell the user) so the next batch shows the new state.
@@ -155,17 +155,17 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 5. **New PR per batch: one forked agent per batch.** Only in the `pr` mode (each batch's `Deliver:` line), and
    only when your harness can run sub-agents in parallel (Claude Code: the Agent tool with
    `subagent_type: "fork"`): batches then share no branch, so they run in parallel. Without sub-agents,
-   handle the batches yourself, in order, as in step 3. On each batch event, after `makethisbigger say "Batch n: reading"`, fork one agent for that batch and
+   handle the batches yourself, in order, as in step 3. On each batch event, after `visual-mode say "Batch n: reading"`, fork one agent for that batch and
    go back to waiting; do not work on the batch yourself. Its prompt names the batch (`timeline.md` path,
    number) and these rules:
-   - Its own git worktree from the default branch (`git worktree add -b makethisbigger/batch-<n>-<slug>
+   - Its own git worktree from the default branch (`git worktree add -b visual-mode/batch-<n>-<slug>
      ../<repo>-b<n> origin/<default branch>`), never the main checkout, so forks do not switch each other's
      branches. Remove the worktree when the PR is open.
    - Its own port for the local app (e.g. 8140 + n), and stop that app (kill by port) when done. A fresh
      worktree may need what is not in git: copy ignored binaries from the main checkout when they fail
      (entropy-data: `tailwindcss`, whose download can come with a broken signature, so macOS kills it).
    - Everything else as in step 3: read the batch, change, test, commit, push, PR with before/after
-     screenshots, `makethisbigger say "Batch n: PR #… …"`. A batch that only needs a question: it reports the
+     screenshots, `visual-mode say "Batch n: PR #… …"`. A batch that only needs a question: it reports the
      question back instead of guessing.
    - It reports back the PR link, what changed and the tests, or the question; you relay that in chat.
    A batch that corrects an earlier one whose fork is still running: wait for that fork, then give the
@@ -176,33 +176,33 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 
 - No batch is lost by design: one recorder per session writes 2 s chunks and Send only cuts by time;
   a watchdog replaces a dead or stalled recorder (the batch lists the gap); a failed batch keeps its raw
-  video (error event says `makethisbigger retry <n>`; run it); content left by a crash or quit arrives as a
+  video (error event says `visual-mode retry <n>`; run it); content left by a crash or quit arrives as a
   recovered batch on the next start (no cursor data, so no pointing frames).
 - Auto-sent batches without speech are skipped; a manual Send always produces a batch.
-- A batch shows at most 24 moments (`MAKETHISBIGGER_MAX_MOMENTS`): one per sentence first, then further moments of
+- A batch shows at most 24 moments (`VISUAL_MODE_MAX_MOMENTS`): one per sentence first, then further moments of
   sentences, then clicks without speech. A double or triple click is one moment.
 - The widget shows the unsent recorded time (frozen while paused) and a SENT history of the last
   4 batches (time, number, length, auto/manual, processing / → agent / skipped / failed).
-  `makethisbigger status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
-- The recorded screen is picked in the widget's "Screen:" dropdown, or with `makethisbigger screens` /
-  `makethisbigger screen <n|name|none>` (default: the last pick, else the display the widget starts on).
+  `visual-mode status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
+- The recorded screen is picked in the widget's "Screen:" dropdown, or with `visual-mode screens` /
+  `visual-mode screen <n|name|none>` (default: the last pick, else the display the widget starts on).
   "No screen" disables recording (and pauses a running one). While the app runs and is not
   recording, the selected display shows a grey "Ready" frame. Picking a screen flashes
   "This screen will be recorded" on it for 2s; while recording, switching moves the recording at once
   and keeps what was recorded so far in the batch. While recording, that display gets a pulsing red frame and a
   "● REC" badge, and the widget gets a red border; other displays show "Not recorded".
-- Config via env vars: `MAKETHISBIGGER_LANGUAGES` (default `en,de`; or `makethisbigger languages`), `MAKETHISBIGGER_LANG` (one fixed language), `MAKETHISBIGGER_AUDIO` (mic name or `none`,
-  default system input), `MAKETHISBIGGER_FPS` (5), `MAKETHISBIGGER_KEEP_VIDEO=1`, `MAKETHISBIGGER_WHISPER_MODEL`.
-- `makethisbigger status` shows `capture`: `sck` leaves makethisbigger's widget, frame and badges out of the video;
+- Config via env vars: `VISUAL_MODE_LANGUAGES` (default `en,de`; or `visual-mode languages`), `VISUAL_MODE_LANG` (one fixed language), `VISUAL_MODE_AUDIO` (mic name or `none`,
+  default system input), `VISUAL_MODE_FPS` (5), `VISUAL_MODE_KEEP_VIDEO=1`, `VISUAL_MODE_WHISPER_MODEL`.
+- `visual-mode status` shows `capture`: `sck` leaves visual-mode's widget, frame and badges out of the video;
   `avfoundation` (fallback, see `capture_problem`) records them, so ignore them in the frames then.
-- The widget shows a banner (and `makethisbigger status` lists `permission_problems`) when Screen
-  Recording or Microphone permission is missing for the app makethisbigger runs in, when the capture falls back,
+- The widget shows a banner (and `visual-mode status` lists `permission_problems`) when Screen
+  Recording or Microphone permission is missing for the app visual-mode runs in, when the capture falls back,
   or when this skill is missing or outdated (`skill` in the status; the banner's button installs it).
-- `makethisbigger status` shows `ui_tick_age`: seconds since the widget last refreshed. Above a few
+- `visual-mode status` shows `ui_tick_age`: seconds since the widget last refreshed. Above a few
   seconds the widget is frozen (clicks still reach the app but nothing updates); `watch` then prints
-  `MAKETHISBIGGER ERROR widget not refreshing`. Check the log for `ui refresh failed`.
+  `VISUAL-MODE ERROR widget not refreshing`. Check the log for `ui refresh failed`.
 - Debugging: every action (widget clicks, CLI/API calls, recorder start/stop with pid, exit code and
   file size, sends, batch processing, uncaught errors with tracebacks) is logged to
-  `~/.makethisbigger/makethisbigger.log` (rotated to `.log.1` at 5 MB). Read it first when a batch does not arrive.
-- Data lives in `~/.makethisbigger`; raw video is deleted after each batch is processed. Batches (frames and
+  `~/.visual-mode/visual-mode.log` (rotated to `.log.1` at 5 MB). Read it first when a batch does not arrive.
+- Data lives in `~/.visual-mode`; raw video is deleted after each batch is processed. Batches (frames and
   transcripts) stay until deleted; they can contain whatever was on screen.

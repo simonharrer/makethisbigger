@@ -1,11 +1,11 @@
-// mtbcapture: records one display with ScreenCaptureKit, leaving out the windows of one process (makethisbigger's
+// vmcapture: records one display with ScreenCaptureKit, leaving out the windows of one process (visual-mode's
 // own widget, recording frame and badges), and writes the frames as raw NV12 at a fixed rate to a file or FIFO,
 // where ffmpeg reads them. The cursor is drawn into the frames.
 //
-// usage: mtbcapture --display <CGDirectDisplayID> --width <px> --height <px> --fps <n> --exclude-pid <pid> --out <path>
+// usage: vmcapture --display <CGDirectDisplayID> --width <px> --height <px> --fps <n> --exclude-pid <pid> --out <path>
 //
 // ScreenCaptureKit only sends a new frame when the screen changes, so the last frame is written again at every
-// tick: ffmpeg gets a steady stream and its frame counter keeps moving, which is what makethisbigger's watchdog
+// tick: ffmpeg gets a steady stream and its frame counter keeps moving, which is what visual-mode's watchdog
 // watches. Exits 0 when the reader goes away, 1 with a message on stderr when it cannot capture.
 
 import CoreMedia
@@ -17,7 +17,7 @@ setvbuf(stderr, nil, _IONBF, 0)
 signal(SIGPIPE, SIG_IGN)
 
 func fail(_ message: String) -> Never {
-  FileHandle.standardError.write(("mtbcapture: " + message + "\n").data(using: .utf8)!)
+  FileHandle.standardError.write(("vmcapture: " + message + "\n").data(using: .utf8)!)
   exit(1)
 }
 
@@ -30,7 +30,7 @@ func argument(_ name: String) -> String? {
 guard let displayID = UInt32(argument("--display") ?? ""),
   let width = Int(argument("--width") ?? ""), let height = Int(argument("--height") ?? ""),
   let outPath = argument("--out")
-else { fail("usage: mtbcapture --display ID --width W --height H --fps N --exclude-pid PID --out PATH") }
+else { fail("usage: vmcapture --display ID --width W --height H --fps N --exclude-pid PID --out PATH") }
 let fps = Int(argument("--fps") ?? "5") ?? 5
 let excludePid = Int32(argument("--exclude-pid") ?? "-1") ?? -1
 
@@ -83,7 +83,7 @@ func write(_ buffer: CVPixelBuffer, to out: UnsafeMutablePointer<FILE>) -> Bool 
   return fflush(out) == 0
 }
 
-// What there is to capture. Needs the Screen Recording permission of the app makethisbigger was started from.
+// What there is to capture. Needs the Screen Recording permission of the app visual-mode was started from.
 let ready = DispatchSemaphore(value: 0)
 var shareable: SCShareableContent?
 var shareableError: Error?
@@ -114,7 +114,7 @@ configuration.queueDepth = 5
 let frames = Frames()
 let stream = SCStream(filter: filter, configuration: configuration, delegate: frames)
 do {
-  try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: DispatchQueue(label: "mtbcapture.frames"))
+  try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: DispatchQueue(label: "vmcapture.frames"))
 } catch {
   fail("cannot add stream output: \(error.localizedDescription)")
 }
@@ -127,7 +127,7 @@ stream.startCapture { error in
 started.wait()
 if let startError { fail("cannot start capture: \(startError.localizedDescription)") }
 FileHandle.standardError.write(
-  "mtbcapture: display \(displayID) at \(width)x\(height), \(fps) fps, leaving out \(excluded.count) app(s) of pid \(excludePid)\n"
+  "vmcapture: display \(displayID) at \(width)x\(height), \(fps) fps, leaving out \(excluded.count) app(s) of pid \(excludePid)\n"
     .data(using: .utf8)!)
 
 // Opening a FIFO blocks until the reader (ffmpeg) has opened it.

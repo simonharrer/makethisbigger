@@ -1,4 +1,4 @@
-# Orchard: an example to try makethisbigger on
+# Orchard: an example to try visual-mode on
 
 A small orders page with a few flaws on purpose: a tiny export button, amounts that are not right-aligned,
 a "Paid" badge that looks like every other status, a typo in a column heading, and a revenue figure without a

@@ -1,4 +1,4 @@
-# Publishes site/ to the gh-pages branch, which GitHub Pages serves at https://makethisbigger.com
+# Publishes site/ to the gh-pages branch, which GitHub Pages serves at https://visual-mode.com
 name: Publish website
 
 on:

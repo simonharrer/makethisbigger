@@ -1,4 +1,4 @@
-/* Orchard: a small example app to try makethisbigger on. It has a few flaws on purpose. */
+/* Orchard: a small example app to try visual-mode on. It has a few flaws on purpose. */
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; display: flex; background: #fbfaf8; color: #1b1a18; font: 500 17px/1.4 Inter, system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>makethisbigger demo video</title>
+<title>visual-mode demo video</title>
 <link rel="icon" href="../icons/favicon.svg">
 <link rel="stylesheet" href="shared.css">
 <style>
@@ -185,8 +185,8 @@ stage.innerHTML = `
       ${SAY.map(s => `<div class="line said">${s.words.map((w, i) => `<span class="w${i === s.deix ? " dx" : ""}">${i === 0 ? "“" : ""}${w}${i === s.words.length - 1 ? "”" : ""}</span>`).join("")}</div>`).join("")}
     </div>
     <div id="batch">
-      <div class="tab"><span><b>timeline.md</b></span><span>~/.makethisbigger/batches/0042-…</span></div>
-      <h3># makethisbigger batch 42</h3>
+      <div class="tab"><span><b>timeline.md</b></span><span>~/.visual-mode/batches/0042-…</span></div>
+      <h3># visual-mode batch 42</h3>
       <div class="meta">8 s recorded · spoken language: en · deliver: New PR per batch</div>
       ${SAY.map((s, i) => `<div class="row"><div class="pin">${i + 1}</div>
         <div class="txt"><div class="ts">[${s.ts}] <b>SAID</b></div><div class="q said">${quote(s)}</div></div>
@@ -196,7 +196,7 @@ stage.innerHTML = `
       <div class="h">What you said, tied to <span class="said">where you pointed.</span></div>
       <div class="s">Transcribed on your Mac with whisper.cpp. Every sentence comes with the frame it was said over.</div></div>
     <div id="term"><div class="tbar"><i></i><i></i><i></i><span>Claude Code</span></div>
-      <div class="ln"><span class="d"></span>makethisbigger batch 42 · read timeline.md and 3 frames</div>
+      <div class="ln"><span class="d"></span>visual-mode batch 42 · read timeline.md and 3 frames</div>
       ${FILES.map(([f, c], i) => `<div class="ln"><span class="d"></span><span class="n">${i + 1}</span><span class="f">${f}</span><span class="c">${c}</span></div>`).join("")}
       <div class="ln ok"><span class="d"></span>Opened PR #128 · 3 changes, with before/after screenshots</div>
     </div>
@@ -212,8 +212,8 @@ stage.innerHTML = `
       <div class="tbar"><i></i><i></i><i></i><span>claude · ~/projects/orchard</span></div>
       <div class="cc"><span class="star">✻</span>Claude Code</div>
       <div class="prompt"><span class="car">&gt;</span><span id="typed"></span><i id="caret"></i></div>
-      <div class="reply r1"><b></b><span><strong>Bash</strong>(makethisbigger launch)</span></div>
-      <div class="sub">⎿  makethisbigger running</div>
+      <div class="reply r1"><b></b><span><strong>Bash</strong>(visual-mode launch)</span></div>
+      <div class="sub">⎿  visual-mode running</div>
       <div class="reply r2"><b></b>The widget is up. Press Record, talk and point.</div>
     </div>
   </div>
@@ -263,7 +263,7 @@ stage.innerHTML = `
     <div class="e-mark">${SF.mark}</div>
     <div class="e-tag">Show Claude <span class="said">what you mean.</span></div>
     <div class="e-steps"><span>Talk</span><i></i><span>Point</span><i></i><span>Send</span></div>
-    <div class="e-foot">makethisbigger.com · open source · macOS · works with Claude Code</div>
+    <div class="e-foot">visual-mode.com · open source · macOS · works with Claude Code</div>
   </div>`;
 
 const $ = (s, r = stage) => r.querySelector(s), $$ = (s, r = stage) => [...r.querySelectorAll(s)];
