@@ -1,13 +1,14 @@
-# makethisbigger
+# /visual
 
 > [!WARNING]
-> **After a day with makethisbigger, it is hard to go back.** Describing a change in words, without being able
+> **After a day with /visual, it is hard to go back.** Describing a change in words, without being able
 > to point at it, suddenly feels very cumbersome.
 
 [![“Make this bigger.” Talk and point at your screen; your coding agent changes the code.](media/keyvisual.png)](https://makethisbigger.com)
 
-**Show Claude what you mean.** Talk while pointing at your screen with the mouse, and makethisbigger turns it
-into batches your coding agent can act on.
+**Show Claude what you mean.** Talk while pointing at your screen with the mouse, and /visual turns it
+into batches your coding agent can act on. You start it by typing `/visual` in your agent; its command and its
+website are called makethisbigger ([makethisbigger.com](https://makethisbigger.com)).
 
 [![A real session: talking and pointing at the example app; afterwards the agent's four changes and its pull request](media/makethisbigger-real-session.gif)](https://makethisbigger.com/assets/real-session.mp4)
 
@@ -31,7 +32,7 @@ below. The [installer](install.sh):
 
 1. installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing
 2. downloads the speech model (about 1.6 GB, once)
-3. puts makethisbigger in `~/.local/share/makethisbigger` and links the command into `~/.local/bin`
+3. puts the tool in `~/.local/share/makethisbigger` and links the command into `~/.local/bin`
 4. installs the skill for your coding agent
 
 Run it again to update. Then open your coding agent in the project you want to improve and type
@@ -221,13 +222,13 @@ makes the changes, and reports back in the widget with `makethisbigger say`.
 ## makethisbigger stays out of the picture
 
 The screen is recorded with ScreenCaptureKit through a small Swift helper (`mtbcapture.swift`, built with
-`xcrun swiftc` into `~/.makethisbigger/bin` on first start, about 25 s). It leaves makethisbigger's own widget,
+`xcrun swiftc` into `~/.makethisbigger/bin` on first start, about 25 s). It leaves its own widget,
 recording frame and badges out of the video, and draws the cursor. ffmpeg adds the microphone and cuts the
-chunks. If the helper cannot be built or cannot capture, makethisbigger falls back to ffmpeg's AVFoundation
+chunks. If the helper cannot be built or cannot capture, /visual falls back to ffmpeg's AVFoundation
 capture, which records whatever is on screen; `makethisbigger status` shows `capture` and `capture_problem`.
 `MAKETHISBIGGER_CAPTURE=avfoundation` forces the fallback.
 
-When Screen Recording or Microphone permission is missing for the app makethisbigger runs in (for example
+When Screen Recording or Microphone permission is missing for the app /visual runs in (for example
 the terminal), or the capture falls back, the widget shows a banner with a button that opens the right
 Settings page. Needs Xcode or the Command Line Tools.
 
@@ -274,8 +275,9 @@ The tool was called *screenfeed* until November 2026. The command, the `MAKETHIS
 skill were renamed. `~/.screenfeed` is taken over as `~/.makethisbigger` on the first start (a link stays
 behind), and `makethisbigger skill install` replaces the old skill.
 
-The skill itself is called `visual` since the end of November 2026 (before: `makethisbigger`); the
-tool, its command and its website keep their name. `makethisbigger skill install` replaces the old skill folder.
+Since the end of November 2026 the tool is called */visual*, and its skill `visual` (before: `makethisbigger`).
+The command, the variables, the data folder and the website keep the name makethisbigger.
+`makethisbigger skill install` replaces the old skill folder.
 
 ## License
 
