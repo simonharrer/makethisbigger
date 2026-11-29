@@ -182,22 +182,13 @@
 <section class="install wrap" id="install" aria-labelledby="install-h">
   <div class="install-text">
     <h2 id="install-h">Install</h2>
-    <p>For macOS with <a href="https://brew.sh">Homebrew</a>; tested on Apple Silicon. /visual needs <b>Screen Recording</b> and <b>Microphone</b> permission for the app your agent runs in, for example the terminal (System Settings, Privacy &amp; Security).</p>
-    <p>Built for and tested with Claude Code; other agents that read the Agent Skills format load the same skill. Then type <code>/visual</code> in your agent, in the project you want to improve.</p>
-    <p><a class="btn" href="https://github.com/simonharrer/makethisbigger#readme" data-umami-event="github" data-umami-event-placement="readme">Read the full README</a></p>
+    <p>For macOS with <a href="https://brew.sh">Homebrew</a>. Run the line, then type <code>/visual</code> in Claude Code.</p>
   </div>
   <div class="blocks">
     <figure class="cmd">
-      <figcaption>One line, in your terminal</figcaption>
 <pre><code>curl -fsSL https://makethisbigger.com/install.sh | sh</code></pre>
     </figure>
-    <ol class="does">
-      <li>installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing</li>
-      <li>downloads the speech model (about 1.6 GB, once)</li>
-      <li>puts the tool in <code>~/.local/share/makethisbigger</code> and links the command into <code>~/.local/bin</code></li>
-      <li>installs the skill for your coding agent</li>
-    </ol>
-    <p class="fine"><a href="install.sh" data-umami-event="install-script">Read the script</a> first, or follow the <a href="https://github.com/simonharrer/makethisbigger#install" data-umami-event="github" data-umami-event-placement="install-by-hand">steps by hand</a>. Run it again to update. There is also an untested first <a href="https://github.com/simonharrer/makethisbigger#windows-experimental" data-umami-event="github" data-umami-event-placement="windows">Windows version</a>.</p>
+    <p class="fine"><a href="install.sh" data-umami-event="install-script">Read the script</a> or the <a href="https://github.com/simonharrer/makethisbigger#readme" data-umami-event="github" data-umami-event-placement="readme">README</a>.</p>
   </div>
 </section>
 
