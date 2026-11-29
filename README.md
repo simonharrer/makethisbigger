@@ -4,16 +4,12 @@
 > **After a day with /visual, it is hard to go back.** Describing a change in words, without being able
 > to point at it, suddenly feels very cumbersome.
 
-[![“Make this bigger.” Talk and point at your screen; your coding agent changes the code.](media/keyvisual.png)](https://visual-mode.com)
+[![“Make this bigger.” Visual mode for Claude Code: talk and point at your screen, and Claude changes the code.](media/keyvisual.png)](https://visual-mode.com)
 
 **Show Claude what you mean.** Talk while pointing at your screen with the mouse, and /visual turns it
 into batches your coding agent can act on. You start it by typing `/visual` in your agent.
 
 [![A real session: talking and pointing at the example app; afterwards the agent's four changes and its pull request](media/visual-mode-real-session.gif)](https://visual-mode.com/assets/real-session.mp4)
-
-*A real session on the [example app](example/), 64 seconds; click it for the version with sound. It is edited:
-the start is recreated in a browser, the wait for the batch is sped up six times, and the changes and the
-[pull request](https://github.com/simonharrer/visual-mode/pull/1) at the end were recorded separately.*
 
 Built for and tested with Claude Code; the skill also loads in other agents that read the Agent Skills format
 (Codex, Gemini CLI, opencode, …).
