@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>screenfeed: “Make this bigger.”</title>
+<meta name="description" content="Talk and point at your screen. screenfeed hands Claude Code your words and the exact spot you meant, and Claude changes the code. Open source, for macOS.">
+<link rel="canonical" href="https://makethisbigger.com/">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0c0b0b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="screenfeed">
+<meta property="og:title" content="“Make this bigger.”">
+<meta property="og:description" content="Talk and point at your screen. screenfeed hands Claude Code your words and the exact spot you meant.">
+<meta property="og:url" content="https://makethisbigger.com/">
+<meta property="og:image" content="https://makethisbigger.com/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top wrap">
+  <a class="mark" href="./" aria-label="screenfeed, home"><img src="favicon.svg" alt="" width="38" height="38"><span>screenfeed</span></a>
+  <nav aria-label="Main">
+    <a href="#how">How it works</a>
+    <a href="#install">Install</a>
+    <a class="pill" href="https://github.com/simonharrer/screenfeed">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero wrap">
+  <h1 class="said"><span class="vh">screenfeed: </span>“Make <span class="deix" id="this">this</span> bigger.”</h1>
+  <div class="hero-row">
+    <p class="lede">Talk and point at your screen. <b>screenfeed</b> hands Claude Code your words and the exact spot you meant, and Claude changes the code.</p>
+    <div class="hero-side">
+      <div class="cta">
+        <a class="btn primary" href="#install">Install</a>
+        <a class="btn" href="https://github.com/simonharrer/screenfeed">View on GitHub</a>
+      </div>
+      <p class="facts">open source (MIT) · macOS · works with Claude Code</p>
+    </div>
+  </div>
+  <figure class="demo">
+    <video id="demo" autoplay muted loop playsinline controls preload="metadata" poster="assets/poster.jpg" width="1920" height="1080"
+           aria-label="Demo: three spoken remarks while pointing at an app become a batch, and Claude Code applies them and opens a pull request.">
+      <source src="assets/demo.mp4" type="video/mp4">
+    </video>
+    <figcaption>29 seconds, no sound. An illustration: the app, batch and pull request shown are examples.</figcaption>
+  </figure>
+</section>
+
+<section class="why wrap" aria-labelledby="why-h">
+  <div class="why-text">
+    <h2 id="why-h">Typed, <span class="said deix">this</span> means nothing.</h2>
+    <p>Describing a screen in words is slow: the third button in the second card, next to the dropdown. Pointing takes a second. screenfeed records your voice and your cursor together, so every “this”, “here” and “these” arrives with the place you meant.</p>
+  </div>
+  <div class="chat" aria-label="Example: a typed prompt that cannot be understood">
+    <div class="prompt"><span class="car" aria-hidden="true">❯</span>make <span class="q">this</span> bigger</div>
+    <div class="reply"><i aria-hidden="true"></i>Which element? I can’t see your screen.</div>
+  </div>
+</section>
+
+<section class="how wrap" id="how" aria-labelledby="how-h">
+  <h2 id="how-h">How it works</h2>
+  <ol class="steps">
+    <li>
+      <div class="step-text">
+        <span class="n">1</span>
+        <h3>Talk and point</h3>
+        <p>Press <b>Record</b>, talk, and point with the mouse. A small floating widget records the screen you pick, your microphone and the cursor. A red frame shows which screen is being recorded.</p>
+      </div>
+      <img src="assets/step-point.jpg" width="1280" height="720" loading="lazy" alt="An app with a red recording frame. The cursor rests on a small Export button inside a red ring while the caption reads: Make this button bigger.">
+    </li>
+    <li>
+      <div class="step-text">
+        <span class="n">2</span>
+        <h3>Send</h3>
+        <p>Each batch becomes a folder with a <code>timeline.md</code>: what you said, transcribed on your Mac with whisper.cpp, and for every sentence the moment the cursor rested or clicked, as a zoomed crop and a full frame with a red ring around the cursor.</p>
+      </div>
+      <img src="assets/step-batch.jpg" width="1280" height="720" loading="lazy" alt="The batch as timeline.md: three spoken sentences, each next to a zoomed crop of the screen with a red ring around the cursor.">
+    </li>
+    <li>
+      <div class="step-text">
+        <span class="n">3</span>
+        <h3>Claude changes the code</h3>
+        <p>Claude Code watches for new batches, reads them, and changes the code of whatever you were showing. You pick where the changes go: a pull request per batch, commits on main, one branch, or no branch instructions at all.</p>
+      </div>
+      <img src="assets/step-done.jpg" width="1280" height="720" loading="lazy" alt="The same app after the changes: a large Export button, right-aligned amounts and green Paid badges. A terminal lists the three edited files and an opened pull request.">
+    </li>
+  </ol>
+</section>
+
+<section class="gets wrap" aria-labelledby="gets-h">
+  <div class="gets-text">
+    <h2 id="gets-h">What Claude gets</h2>
+    <p>A plain Markdown file and a few images. Nothing to integrate: Claude Code reads the batch like any other file in your project.</p>
+    <ul class="ticks">
+      <li><b>SAID</b> lines: every sentence you spoke. English and German by default; other languages can be set.</li>
+      <li><b>zoom</b> and <b>full</b> frames: where the cursor was while you said it.</li>
+      <li><b>CLICK</b> entries in between, so the way you navigated is clear.</li>
+      <li>An <b>END STATE</b> frame: what the screen looks like now.</li>
+    </ul>
+  </div>
+  <figure class="file">
+    <figcaption>timeline.md of batch 42, shortened</figcaption>
+<pre><code><span class="h"># Screenfeed batch 42</span>
+
+- Recorded 14:02:11 to 14:02:19 (8 s recorded)
+- Screen: Studio Display, spoken language: en
+- Deliver: New PR per batch
+
+<span class="h">## Timeline</span>
+
+- [0:01] <b>SAID:</b> <span class="s">"Make this button bigger."</span>
+  - point @ 0:01 · cursor at (1171, 155) pt · rested 1.6s
+    zoom: frames/m01_zoom.jpg
+    full: frames/m01_full.jpg
+- [0:04] <b>SAID:</b> <span class="s">"These should be right-aligned."</span>
+  - point @ 0:04 · cursor at (843, 377) pt · rested 1.3s
+    zoom: frames/m02_zoom.jpg
+    full: frames/m02_full.jpg
+- [0:06] <b>SAID:</b> <span class="s">"And this should be green."</span>
+  - point @ 0:06 · cursor at (636, 280) pt · rested 1.5s
+    zoom: frames/m03_zoom.jpg
+    full: frames/m03_full.jpg
+- [0:08] <b>END STATE</b> (what the screen looks like now)
+    full: frames/m04_full.jpg</code></pre>
+  </figure>
+</section>
+
+<section class="more wrap" aria-labelledby="more-h">
+  <h2 id="more-h">Built for talking while you work</h2>
+  <ul class="grid">
+    <li><h3>Transcribed on your Mac</h3><p>Speech goes through whisper.cpp on your own machine. No transcription service is involved.</p></li>
+    <li><h3>You always see what is recorded</h3><p>The chosen display gets a green frame when ready and a pulsing red one while recording, when other displays say “Not recorded”.</p></li>
+    <li><h3>screenfeed stays out of the picture</h3><p>Its own widget, frame and badges are left out of the video, so Claude sees your app and not the recorder.</p></li>
+    <li><h3>Keep talking while Claude works</h3><p>Send by hand, or automatically every 30 seconds to 5 minutes; automatic batches without speech are skipped. A later batch can correct an earlier one.</p></li>
+    <li><h3>You choose where changes land</h3><p>A new pull request per batch, commits on main, one branch or pull request for everything, or no branch instructions.</p></li>
+    <li><h3>No batch is lost</h3><p>What a quit or a crash leaves behind comes back as a recovered batch on the next start. A failed batch keeps its raw video, so it can be processed again.</p></li>
+  </ul>
+</section>
+
+<section class="install wrap" id="install" aria-labelledby="install-h">
+  <div class="install-text">
+    <h2 id="install-h">Install</h2>
+    <p>For macOS; tested on Apple Silicon. The terminal you start screenfeed from needs <b>Screen Recording</b> and <b>Microphone</b> permission (System Settings, Privacy &amp; Security).</p>
+    <p>Then ask Claude Code to <span class="said">“start screenfeed”</span> in the project you want to improve.</p>
+    <p><a class="btn" href="https://github.com/simonharrer/screenfeed#readme">Read the full README</a></p>
+  </div>
+  <div class="blocks">
+    <figure class="cmd">
+      <figcaption>1. Tools and the speech model</figcaption>
+<pre><code>brew install ffmpeg whisper-cpp uv
+mkdir -p ~/.local/share/whisper-models
+curl -L -o ~/.local/share/whisper-models/ggml-large-v3-turbo.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin</code></pre>
+    </figure>
+    <figure class="cmd">
+      <figcaption>2. screenfeed and its Claude Code skill</figcaption>
+<pre><code>git clone https://github.com/simonharrer/screenfeed.git
+ln -s "$PWD/screenfeed/screenfeed.py" ~/.local/bin/screenfeed   # any directory on your PATH
+mkdir -p ~/.claude/skills/screenfeed
+cp screenfeed/claude-skill/SKILL.md ~/.claude/skills/screenfeed/</code></pre>
+    </figure>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot wrap">
+  <a class="mark small" href="./" aria-label="screenfeed, home"><img src="favicon.svg" alt="" width="28" height="28"><span>screenfeed</span></a>
+  <p>An independent open-source project under the MIT licence. Claude and Claude Code are trademarks of Anthropic. The page uses no cookies, analytics or third-party resources.</p>
+  <p><a href="https://github.com/simonharrer/screenfeed">github.com/simonharrer/screenfeed</a></p>
+</footer>
+
+<script src="script.js" defer></script>
+</body>
+</html>
