@@ -88,6 +88,15 @@
   #hook .h1 { position: absolute; left: 0; right: 0; top: 318px; text-align: center; font: 650 100px/1 Inter; letter-spacing: -.04em; opacity: 0; }
   #hook .h2 { position: absolute; left: 0; right: 0; top: 446px; text-align: center; font-size: 220px; line-height: 1; color: var(--ring); opacity: 0; }
 
+  /* the start: /visual typed in the coding agent, then the widget's Record button */
+  #hook .eb2 { position: absolute; left: 414px; top: 338px; font: 600 22px var(--mono); letter-spacing: .1em; color: var(--ring); opacity: 0; }
+  #hook .cmd { color: #fff; font-weight: 700; }
+  #hook .reply.r2 b { background: var(--done); }
+  #world > .widget .b-rec.ready { background: #ff3b47; }
+  #world > .widget .b-rec .rdot { width: 11px; height: 11px; border-radius: 50%; background: #fff; }
+  .recframe.ready { border-color: #8a8a8e; }
+  .recbadge.ready { background: #4a4a4d; }
+
   /* what it is for: three ways to work */
   #vision, #warn { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0;
     background: radial-gradient(1000px 560px at 50% 42%, #1c1917 0%, var(--bg) 100%); }
@@ -143,13 +152,18 @@ const stage = document.getElementById("stage");
 SF.fit(stage);
 
 // ---------------------------------------------------------------- timeline (seconds)
+// D: the start of a session, between the hook and the first remark. /visual is typed in the coding agent
+// (T.cmd), the screen with the ready widget appears (T.hookOut), and Record is pressed (T.rec).
+const D = 3.9;
 const SAY = [
-  { words: ["Make", "this", "button", "bigger."], deix: 1, go: 5.5, at: 6.3, ring: 6.45, leave: 8.0, ts: "0:01" },
-  { words: ["These", "should", "be", "right-aligned."], deix: 0, go: 8.0, at: 9.2, ring: 9.35, leave: 10.7, ts: "0:04" },
-  { words: ["And", "this", "should", "be", "green."], deix: 1, go: 10.7, at: 11.5, ring: 11.65, leave: 13.15, ts: "0:06" },
+  { words: ["Make", "this", "button", "bigger."], deix: 1, go: 5.5 + D, at: 6.3 + D, ring: 6.45 + D, leave: 8.0 + D, ts: "0:01" },
+  { words: ["These", "should", "be", "right-aligned."], deix: 0, go: 8.0 + D, at: 9.2 + D, ring: 9.35 + D, leave: 10.7 + D, ts: "0:04" },
+  { words: ["And", "this", "should", "be", "green."], deix: 1, go: 10.7 + D, at: 11.5 + D, ring: 11.65 + D, leave: 13.15 + D, ts: "0:06" },
 ];
-const T = { hookOut: 4.6, rec: 5.2, send: 13.95, batchIn: 14.55, batchOut: 18.0, term: 18.25,
-            fix: [19.6, 20.9, 22.2], pr: 23.5, vision: 25.2, card: [25.9, 28.5, 31.1], warn: 37.0, end: 43.6, total: 47.4 };
+const CMD = "/visual";
+const T = { cmd: 4.6, hookOut: 7.5, rec: 5.2 + D, send: 13.95 + D, batchIn: 14.55 + D, batchOut: 18.0 + D, term: 18.25 + D,
+            fix: [19.6 + D, 20.9 + D, 22.2 + D], pr: 23.5 + D, vision: 25.2 + D, card: [25.9 + D, 28.5 + D, 31.1 + D],
+            warn: 37.0 + D, end: 43.6 + D, total: 47.4 + D };
 const FILES = [["ExportButton.tsx", "bigger, same style"], ["OrdersTable.tsx", "amounts right-aligned"], ["StatusBadge.tsx", "paid is green"]];
 
 // ---------------------------------------------------------------- build
@@ -181,7 +195,7 @@ stage.innerHTML = `
       ${FILES.map(([f, c], i) => `<div class="ln"><span class="d"></span><span class="n">${i + 1}</span><span class="f">${f}</span><span class="c">${c}</span></div>`).join("")}
       <div class="ln ok"><span class="d"></span>Opened PR #128 · 3 changes, with before/after screenshots</div>
     </div>
-    <div class="click"></div>
+    <div class="click"></div><div class="click" id="click2"></div>
     <div class="ring" id="ring"></div>
     <div class="cursor" id="cursor">${SF.cursor}</div>
     <div class="recframe"></div>
@@ -190,6 +204,8 @@ stage.innerHTML = `
   <div id="hook">
     <div class="prompt"><span class="car">❯</span><span id="typed"></span><i id="caret"></i></div>
     <div class="reply"><b></b>Which element? I can’t see your screen.</div>
+    <div class="eb2">START IT IN YOUR CODING AGENT</div>
+    <div class="reply r2"><b></b>The widget is up. Press Record, talk and point.</div>
     <div class="h1">Don’t describe it.</div>
     <div class="h2 said">Point at it.</div>
   </div>
@@ -248,7 +264,8 @@ const el = {
   cursor: $("#cursor"), ring: $("#ring"), click: $(".click"), scrim: $("#scrim"), caption: $("#caption"),
   wave: $$("#caption .wave i"), lines: $$("#caption .line"), pins: $$("#pins .pin"), pulses: $$(".pulse"),
   batch: $("#batch"), rows: $$("#batch .row"), explain: $("#explain"), term: $("#term"), lns: $$("#term .ln"),
-  frame: $(".recframe"), hook: $("#hook"), typed: $("#typed"), caret: $("#caret"), reply: $("#hook .reply"),
+  frame: $(".recframe"), badge: $(".recbadge"), hook: $("#hook"), typed: $("#typed"), caret: $("#caret"), reply: $("#hook .reply"),
+  eb2: $("#hook .eb2"), reply2: $("#hook .reply.r2"), click2: $("#click2"), recbtn: $(".b-rec", wid),
   prompt: $("#hook .prompt"), h1: $("#hook .h1"), h2: $("#hook .h2"), end: $("#end"),
   vision: $("#vision"), cards: $$(".v-card"), warn: $("#warn"), wcard: $("#warn .w-card"),
   timer: $(".timer", wid), state: $(".state", wid), send: $(".b-send", wid), stat: $(".stat", wid),
@@ -269,7 +286,7 @@ const rise = (e, k, dy = 26, extra = "") => { e.style.opacity = k; e.style.trans
 const once = (e, key, html) => { if (e.dataset.k !== key) { e.dataset.k = key; e.innerHTML = html; } };
 
 // ---------------------------------------------------------------- measured positions
-let P = [], SEND, PATH = [];
+let P = [], SEND, REC, PATH = [];
 function measure() {
   const tgt = n => $(`#world > .screen [data-t="${n}"]`);
   const amount = tgt("amount"), col = amount.getBoundingClientRect();
@@ -277,9 +294,10 @@ function measure() {
   P = [SF.at(stage, tgt("export"), .64, .78), SF.at(stage, amount, 0, .62), SF.at(stage, tgt("paid"), .8, .7)];
   P[1].x += 98; first.x += 98;
   SEND = SF.at(stage, el.send, .55, .6);
+  REC = SF.at(stage, el.recbtn, .55, .6);
   const home = { x: 1010, y: 705 };
   PATH = [
-    [0, home], [SAY[0].go, home], [SAY[0].at, P[0]], [SAY[0].leave, P[0]],
+    [0, home], [T.hookOut + .45, home], [T.rec - .15, REC], [SAY[0].go, REC], [SAY[0].at, P[0]], [SAY[0].leave, P[0]],
     [SAY[1].go + .75, first], [SAY[1].at, P[1]], [SAY[1].leave, P[1]],
     [SAY[2].at, P[2]], [SAY[2].leave, P[2]], [T.send - .15, SEND], [T.send + .5, SEND],
     [T.send + 1.3, { x: SEND.x - 90, y: SEND.y - 150 }],
@@ -312,26 +330,38 @@ function render(t) {
   const hookK = 1 - p(t, T.hookOut, T.hookOut + .45, E.inOut);
   el.hook.style.opacity = hookK; el.hook.style.display = hookK <= 0 ? "none" : "";
   const text = "make this bigger", n = Math.round(clamp((t - .2) / 1.0) * text.length);
-  const asked = t >= 1.75;
-  once(el.typed, n + "|" + asked, n < text.length ? text.slice(0, n)
+  const asked = t >= 1.75, starting = t >= T.cmd;
+  const m = Math.round(clamp((t - T.cmd - .5) / .7) * CMD.length);
+  once(el.typed, starting ? "cmd" + m : n + "|" + asked, starting ? `<span class="cmd">${CMD.slice(0, m)}</span>`
+    : n < text.length ? text.slice(0, n)
     : text.slice(0, 5) + `<span class="tw${asked ? " q" : ""}">${text.slice(5, 9)}</span>` + text.slice(9));
-  el.caret.style.opacity = t < 1.3 || Math.floor(t * 2) % 2 === 0 ? 1 : 0;
+  el.caret.style.opacity = t < 1.3 || (starting && t < T.cmd + 1.3) || Math.floor(t * 2) % 2 === 0 ? 1 : 0;
   const first = 1 - p(t, 3.0, 3.3, E.inOut);
-  rise(el.prompt, Math.min(p(t, -0.2, .1), first), 0);
+  rise(el.prompt, Math.max(Math.min(p(t, -0.2, .1), first), p(t, T.cmd + .1, T.cmd + .4)), 0);
   rise(el.reply, Math.min(p(t, 1.7, 2.05), first), 18);
-  const second = 1 - p(t, T.hookOut - .15, T.hookOut + .15, E.inOut);
+  rise(el.eb2, p(t, T.cmd + .1, T.cmd + .4), 12);
+  rise(el.reply2, p(t, T.cmd + 1.55, T.cmd + 1.9), 18);
+  const second = 1 - p(t, T.cmd - .2, T.cmd + .1, E.inOut);
   rise(el.h1, Math.min(p(t, 3.25, 3.6), second), 30);
   rise(el.h2, Math.min(p(t, 3.5, 3.9), second), 40);
 
   // --- the screen
   const intro = p(t, T.hookOut, T.hookOut + .7);
   world.style.transform = `scale(${mix(1.035, 1, intro)})`;
-  el.frame.style.opacity = .74 + .26 * Math.cos((t - T.rec) * Math.PI * 2 / 1.6);
+  const rec = t >= T.rec;
+  el.frame.classList.toggle("ready", !rec); el.badge.classList.toggle("ready", !rec);
+  el.frame.style.opacity = rec ? .74 + .26 * Math.cos((t - T.rec) * Math.PI * 2 / 1.6) : 1;
+  once(el.badge, rec ? "rec" : "ready", rec ? "●  REC    This screen is being recorded  ·  screen + microphone + cursor"
+    : "Ready  ·  press Rec to record this screen");
+  wid.classList.toggle("rec", rec);
+  el.recbtn.classList.toggle("ready", !rec);
+  once(el.recbtn, rec ? "pause" : "record", rec ? SF.icon.pause + "Pause" : '<span class="rdot"></span>Record');
+  el.recbtn.style.filter = t >= T.rec - .08 && t < T.rec + .12 ? "brightness(1.35)" : "";
 
   // widget
   const sending = t >= T.send && t < T.send + .7, sent = t >= T.send;
   el.timer.textContent = dur(sent ? Math.max(0, t - T.send - .7) : Math.max(0, t - T.rec));
-  el.state.textContent = sending ? "Sending…" : "Recording";
+  el.state.textContent = sending ? "Sending…" : rec ? "Recording" : "Ready to record";
   el.send.classList.toggle("busy", sending);
   once(el.send, sending ? "busy" : "send", sending ? SF.icon.hourglass + "<span>Sending…</span>" : SF.icon.plane + "<span>Send</span>");
   el.stat.textContent = t >= T.send + 1.2 ? "Batch 42 → agent (3 frames)" : "";
@@ -362,6 +392,9 @@ function render(t) {
   });
   el.ring.style.opacity = ringO;
   el.ring.style.transform = `translate(${c.x}px, ${c.y}px) scale(${ringS})`;
+  const rk = p(t, T.rec, T.rec + .45);
+  el.click2.style.opacity = rec ? (1 - rk) * .8 : 0;
+  el.click2.style.transform = `translate(${REC.x}px, ${REC.y}px) scale(${mix(.3, 1.5, rk)})`;
   const ck = p(t, T.send, T.send + .45);
   el.click.style.opacity = t >= T.send ? (1 - ck) * .8 : 0;
   el.click.style.transform = `translate(${SEND.x}px, ${SEND.y}px) scale(${mix(.3, 1.5, ck)})`;
