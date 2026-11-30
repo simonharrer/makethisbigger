@@ -59,10 +59,10 @@ Commands:
                            ends after the next batch or error (for agents that cannot follow a running
                            command); --follow never ends on its own (the Claude Code plugin's monitor)
   visual-mode skill            is the agent skill installed, and is it this version? (exit status 0 = yes)
-  visual-mode skill install [plugin | claude | agents | <skills folder>]   install or update it: the Claude
-                           Code plugin (adds this repository as a marketplace and installs visual-mode from it),
-                           Claude Code's personal skills (~/.claude/skills), Codex, Gemini CLI, opencode and
-                           others (~/.agents/skills); without a target, wherever it is installed and for every
+  visual-mode skill install [plugin | claude | agents | opencode | <skills folder>]   install or update it: the
+                           Claude Code plugin (adds this repository as a marketplace and installs visual-mode from
+                           it), Claude Code's personal skills (~/.claude/skills), Codex, Gemini CLI, opencode and
+                           others (~/.agents/skills), the opencode 1.x plugin; without a target, wherever it is installed and for every
                            agent found. With the plugin, the skill is updated through Claude Code
   visual-mode skill show       print the skill (for an agent without skill support: read and follow it)
   visual-mode quit             stop the app (unsent content is sent as a recovered batch on next start)
@@ -4037,6 +4037,49 @@ def run_claude(*args: str) -> str:
     return f"{line}: {'done' if r.returncode == 0 else 'failed'} {last[0]}".rstrip()
 
 
+# opencode reads the skill from ~/.agents/skills; its plugin (opencode 1.x plugin API) adds a `visual_mode_watch` tool
+# that follows `visual-mode watch --follow` and puts each batch into the session, like Claude Code's plugin monitor.
+OPENCODE_PLUGIN_SOURCE = Path(os.path.realpath(__file__)).parent / "integrations" / "opencode" / "visual-mode.js"
+OPENCODE_HOME = Path.home() / ".config" / "opencode"
+OPENCODE_PLUGIN = OPENCODE_HOME / "plugin" / "visual-mode.js"
+
+
+def opencode_version() -> str | None:
+    exe = shutil.which("opencode")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"\d+\.\d+\.\d+", out)
+    return m.group(0) if m else None
+
+
+def opencode_plugin_state() -> str | None:
+    """"current", "outdated" or "missing" for visual-mode's opencode plugin; None when opencode is not set up."""
+    if not OPENCODE_HOME.is_dir():
+        return None
+    if not OPENCODE_PLUGIN.exists():
+        return "missing"
+    return "current" if OPENCODE_PLUGIN.read_bytes() == OPENCODE_PLUGIN_SOURCE.read_bytes() else "outdated"
+
+
+def opencode_plugin_install() -> str:
+    """Copy the opencode plugin into ~/.config/opencode/plugin (opencode 1.x)."""
+    version = opencode_version()
+    if not OPENCODE_HOME.is_dir() and not version:
+        return "opencode not found: its plugin was not installed"
+    if version and int(version.split(".")[0]) >= 2:
+        return (f"opencode {version}: its plugin API changed with 2.0 and visual-mode's plugin is for 1.x, so the "
+                "plugin was not installed; opencode follows the batches with the skill (visual-mode watch --once)")
+    if opencode_plugin_state() == "current":
+        return f"already current: the opencode plugin ({OPENCODE_PLUGIN})"
+    OPENCODE_PLUGIN.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(OPENCODE_PLUGIN_SOURCE, OPENCODE_PLUGIN)
+    return f"installed the opencode plugin: {OPENCODE_PLUGIN} (restart opencode to load it)"
+
+
 def skill_install(target: str | None = None) -> list[str]:
     """Install or update the skill and return what was done. Without a target: wherever it (or a skill of an
     earlier name) is installed, and for every agent found on this machine. A target is "plugin" (Claude Code gets
@@ -4046,7 +4089,11 @@ def skill_install(target: str | None = None) -> list[str]:
     differs is kept in the data folder before it is replaced or removed."""
     if not SKILL_SOURCE.exists():
         raise RuntimeError(f"{SKILL_SOURCE} is missing")
+    if target == "opencode":
+        return [opencode_plugin_install()]
     done: list[str] = []
+    if target is None and opencode_plugin_state() is not None:
+        done.append(opencode_plugin_install())
     if target == "plugin":
         if claude_plugin() is None:
             done.append(run_claude("plugin", "marketplace", "add", PLUGIN_MARKETPLACE))
@@ -4114,10 +4161,15 @@ def cmd_skill(argv: list[str]) -> None:
             print(line)
         return
     if sub != "status":
-        sys.exit("usage: visual-mode skill [status | install [plugin | claude | agents | <skills folder>] | show]")
+        sys.exit("usage: visual-mode skill [status | install [plugin | claude | agents | opencode | <skills folder>]"
+                 " | show]")
     for s in skill_status():
         note = "" if s["state"] != "missing" or s["agent_found"] else " (no such agent found here)"
         print(f"{s['state']:9}  {s['agents']}: {s['path'].replace(str(Path.home()), '~', 1)}{note}")
+    oc = opencode_plugin_state()
+    if oc:
+        print(f"{oc:9}  opencode plugin (batches as messages; optional): "
+              f"{str(OPENCODE_PLUGIN).replace(str(Path.home()), '~', 1)}")
     problem = skill_problem()
     if problem:
         print(f"{problem}. Run: visual-mode skill install")

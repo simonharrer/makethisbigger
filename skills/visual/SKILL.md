@@ -25,7 +25,9 @@ Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can
 
 Plugin folder: `${CLAUDE_PLUGIN_ROOT}`
 
-If the plugin folder above is a real path, Claude Code loaded this skill from the **visual-mode plugin**. Its
+If you are Claude Code and the plugin folder above is a real path, you loaded this skill from the **visual-mode
+plugin**. (Other agents that load the same plugin, such as GitHub Copilot, have no monitors: for them the steps
+under "Feedback loop" apply.) Its
 monitor ("visual-mode batches") started with this skill and follows `visual-mode watch --follow` for the whole
 session: its lines arrive as notifications by themselves. Then do not arm a watch of your own (no Monitor, no
 `watch --once`), and do not re-arm anything when the app stops or is idle. If it is still a placeholder in braces
@@ -89,7 +91,7 @@ visual-mode say "text"        # show a short status line from you in the widget
 visual-mode watch [--once | --follow]  # one line per ready batch or error; --once ends after the next one;
                           #   --follow never ends on its own (the plugin's monitor runs it)
 visual-mode skill             # is this skill installed and current? (exit status 0 = yes)
-visual-mode skill install [plugin | claude | agents | <skills folder>]   # install or update it
+visual-mode skill install [plugin | claude | agents | opencode | <skills folder>]   # install or update it
 visual-mode status            # JSON state
 visual-mode quit
 ```
@@ -105,8 +107,12 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
      plugin's monitor delivers these lines as notifications. Skip the rest of this step. When it says
      `VISUAL-MODE app stopped running`, one short line in chat is enough; the next `/visual` launches the app
      again and the same monitor goes on.
+   - opencode with visual-mode's opencode plugin (you have a `visual_mode_watch` tool): call it once. It launches
+     the app and puts every batch line into this session as a message by itself. Skip the rest of this step.
    - If you can keep a command running and be woken by each line it prints, do that (Claude Code: arm a
      Monitor with command `visual-mode watch`, timeout 1800000 ms, description "visual-mode batches").
+   - If you can run a shell command in the background and are told when it ends (GitHub Copilot CLI), run
+     `visual-mode watch --once` that way; when it ends, handle the batch and start it again.
    - Otherwise run `visual-mode watch --once` with the longest timeout your shell tool allows. It ends
      after the next batch or error line: handle it, then run the command again. A timeout without a line
      counts as "expired" below.

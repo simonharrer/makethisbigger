@@ -27,7 +27,8 @@ For macOS with [Homebrew](https://brew.sh) (tested on Apple Silicon). The [insta
 3. puts the tool in `~/.local/share/visual-mode` and links the command into `~/.local/bin`
 4. for Claude Code, installs the visual-mode plugin: the `/visual` skill, and a monitor that hands Claude each
    batch as it arrives
-5. installs the skill for other coding agents (`~/.agents/skills`: Codex, Gemini CLI, opencode, …)
+5. installs the skill for other coding agents (`~/.agents/skills`: Codex, Gemini CLI, opencode, GitHub Copilot
+   CLI, …), and for opencode 1.x its plugin
 
 Run it again to update. You can also [install by hand](docs/reference.md#install-by-hand), and there is an
 experimental [Windows version](docs/reference.md#windows-experimental).
@@ -58,6 +59,32 @@ not have to keep a watch running itself. It does not install the tool: run the i
 - **Update:** `claude plugin marketplace update visual-mode` and `claude plugin update visual-mode@visual-mode`,
   then restart Claude Code or run `/reload-plugins`.
 - **Remove:** `claude plugin uninstall visual-mode@visual-mode`.
+
+### GitHub Copilot
+
+The same repository is a plugin for GitHub Copilot too: Copilot reads its Claude Code plugin manifest and the
+skill. In the Copilot CLI:
+
+```sh
+copilot plugin marketplace add simonharrer/visual-mode
+copilot plugin install visual-mode@visual-mode
+```
+
+In VS Code (agent plugins enabled), run **Chat: Install Plugin from Source** and enter `simonharrer/visual-mode`;
+VS Code also finds plugins that the Copilot CLI installed. Copilot has no monitors, so the agent follows the
+batches itself: it runs `visual-mode watch --once` in the background and starts it again after each batch.
+
+### opencode
+
+opencode reads the skill from `~/.agents/skills` (the installer puts it there). For opencode 1.x, visual-mode also
+has a small plugin: with it, the agent calls one tool, `visual_mode_watch`, and every batch arrives in the session
+as a message, without the agent keeping a watch running. The installer adds it when it finds opencode; by hand:
+
+```sh
+visual-mode skill install opencode   # copies it to ~/.config/opencode/plugin/visual-mode.js
+```
+
+Restart opencode to load it. opencode 2.x changed its plugin API; there the skill alone does the job.
 
 ## Use
 

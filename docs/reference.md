@@ -81,7 +81,7 @@ visual-mode watch [--once | --follow]  one line per ready batch, for the agent t
                                 the next batch (for agents that cannot follow a running command); --follow
                                 never ends on its own (the Claude Code plugin's monitor)
 visual-mode skill                   is the agent skill installed and current? (exit status 0 = yes)
-visual-mode skill install [plugin|claude|agents|<folder>]  install or update the skill (plugin: the Claude Code plugin)
+visual-mode skill install [plugin|claude|agents|opencode|<folder>]  install or update the skill (plugin: the Claude Code plugin; opencode: its plugin)
 visual-mode skill show              print the skill, for an agent without skill support
 visual-mode quit                    unsent content is sent as a recovered batch on next start
 ```
@@ -124,6 +124,18 @@ session that was already open needs `/reload-plugins`. Updates: `visual-mode ski
 `claude plugin update visual-mode@visual-mode`. The plugin needs the `visual-mode` command from the installer:
 it does not bring the recorder, ffmpeg or the speech model itself. Monitors don't start in `claude -p`.
 
+**GitHub Copilot** loads the same plugin: Copilot reads `.claude-plugin/` and `skills/`. In the Copilot CLI:
+`copilot plugin marketplace add simonharrer/visual-mode`, then `copilot plugin install visual-mode@visual-mode`.
+In VS Code: **Chat: Install Plugin from Source** with `simonharrer/visual-mode` (agent plugins enabled). Copilot
+has no monitors: the skill tells it to run `visual-mode watch --once` in the background and to start it again
+after each batch.
+
+**opencode 1.x** can have visual-mode's plugin (`integrations/opencode/visual-mode.js`, copied to
+`~/.config/opencode/plugin/visual-mode.js` by `visual-mode skill install opencode`, or by `skill install` when
+opencode is set up). It adds a `visual_mode_watch` tool: called once, it launches the widget, follows
+`visual-mode watch --follow` and puts every batch and error line into that session as a message. opencode 2.x
+changed its plugin API, so there `skill install` leaves the plugin out and the agent follows `watch --once`.
+
 **Codex, Gemini CLI, opencode and others** read the skill from `~/.agents/skills`; without the plugin, Claude Code
 reads it from `~/.claude/skills`:
 
@@ -133,7 +145,7 @@ visual-mode skill           # check: is it installed, and is it this version?
 ```
 
 `skill install` updates every copy it finds, replaces a skill of an earlier name (`makethisbigger`, `screenfeed`), and installs for
-the agents it finds on your machine; name a target (`plugin`, `claude`, `agents` or a skills folder) to choose.
+the agents it finds on your machine; name a target (`plugin`, `claude`, `agents`, `opencode` or a skills folder) to choose.
 With the plugin installed, a personal copy in `~/.claude/skills` is removed, because it would take `/visual` from
 the plugin. When a copy is missing or outdated, the widget shows a banner with an Update button, and
 `visual-mode watch` says so. An agent without skill support can read `visual-mode skill show` and follow it.
