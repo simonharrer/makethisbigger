@@ -2793,11 +2793,11 @@ def run_app() -> None:
                    300: "Every 5 min"}
 
     COMPACT_HEIGHT = 88
-    HISTORY_ROWS_HEIGHT = 4 * 17 - 4  # the four rows of what was sent, folded away unless opened
+    WIDGET_MAX_HEIGHT = 350  # everything shown: banner, the agent's status and the history
 
     class VisualModeUI(K.NSObject):
         def build(self):
-            W, H = 340, 314
+            W, H = 340, WIDGET_MAX_HEIGHT  # the layout; the window shows its top part (see syncCompact)
             self.W, self.H = W, H
             vf = K.NSScreen.mainScreen().visibleFrame()
             rect = K.NSMakeRect(vf.origin.x + vf.size.width - W - 24, vf.origin.y + 24, W, H)
@@ -2958,10 +2958,11 @@ def run_app() -> None:
 
             separator(150)
             self.stat = label(R(12, 158, W - 24, 15), 11, secondary)
+            self.stat.setAlignment_(K.NSTextAlignmentRight)
             self.claude_icon = icon(R(11, 176, 16, 15), "sparkles", 11, K.NSColor.systemOrangeColor())
             self.msg = label(R(30, 176, W - 42, 15), 11, K.NSColor.labelColor())
 
-            # permission banner: over the status and Claude lines while something is missing
+            # banner under the pickers while a permission is missing or the skill is outdated (placed by syncCompact)
             self.banner = K.NSView.alloc().initWithFrame_(R(10, 154, W - 20, 40))
             self.banner.setWantsLayer_(True)
             self.banner.layer().setCornerRadius_(8)
@@ -2989,9 +2990,8 @@ def run_app() -> None:
             v.addSubview_(self.banner)
             self.permissions_checked = 0.0
 
-            separator(200)
             # what was sent to the agent: folded away unless opened with this header
-            self.histbtn = VisualModeButton.alloc().initWithFrame_(R(8, 206, 240, 17))
+            self.histbtn = VisualModeButton.alloc().initWithFrame_(R(8, 156, 240, 17))
             self.histbtn.setBordered_(False)
             self.histbtn.setImagePosition_(K.NSImageLeading)
             self.histbtn.setImageHugsTitle_(True)
@@ -3033,7 +3033,7 @@ def run_app() -> None:
             self.quit = icon_button(R(W - 12 - 20, H - 25, 20, 18), "power", 12, tertiary, "onQuit:",
                                     "Quit visual-mode")
             self.quit_armed = 0.0
-            self.footer = [(b, b.frame()) for b in (self.build_lbl, self.site, self.quit)]
+            self.R = R
             self.layout_key = None
 
             # menu-bar icon: the mark, grey and red while recording; its menu shows or hides the widget
@@ -3366,29 +3366,47 @@ def run_app() -> None:
 
         @objc.python_method
         def syncCompact(self):
-            """Compact shows the top of the widget only: timer, name and the three buttons. The window shrinks
-            from the bottom, so the buttons stay where they are on screen. The history of what was sent is
-            folded away unless opened: then its rows are hidden and the footer moves up."""
+            """Lay out the lower part of the widget and size the window to it. Compact shows the top only:
+            timer, name and the three buttons. Otherwise, under the pickers: the banner while there is one,
+            then "Sent to your agent", which unfolds the status, the agent's latest message and the last
+            batches. The window grows and shrinks at the bottom, so the buttons stay where they are."""
             compact = bool(config_value("compact", False))
             shown = bool(config_value("history", False))
-            if (compact, shown) == self.layout_key:
+            banner = not self.banner.isHidden()
+            if (compact, shown, banner) == self.layout_key:
                 return
-            self.layout_key = (compact, shown)
+            self.layout_key = (compact, shown, banner)
             self.compact = compact
-            fold = 0 if shown else HISTORY_ROWS_HEIGHT
-            for ic, lab in zip(self.hist_icons, self.hist):
-                ic.setHidden_(not shown)
-                lab.setHidden_(not shown)
-            for b, fr in self.footer:
-                b.setFrameOrigin_(K.NSMakePoint(fr.origin.x, fr.origin.y + fold))
+            R, W = self.R, self.W
+            top = 156
+            if banner:
+                self.banner.setFrame_(R(10, top, W - 20, 40))
+                top += 46
+            self.histbtn.setFrame_(R(8, top, 150, 17))
+            self.stat.setFrame_(R(164, top + 1, W - 12 - 164, 15))  # status and errors: shown folded too
+            top += 21
+            for view in [self.claude_icon, self.msg, *self.hist_icons, *self.hist]:
+                view.setHidden_(not shown)
+            if shown:
+                self.claude_icon.setFrame_(R(11, top, 16, 15))
+                self.msg.setFrame_(R(30, top, W - 42, 15))
+                top += 21
+                for i, (ic, lab) in enumerate(zip(self.hist_icons, self.hist)):
+                    ic.setFrame_(R(11, top + 17 * i, 15, 15))
+                    lab.setFrame_(R(30, top + 17 * i, W - 42, 15))
+                top += 4 * 17
+            top += 4
+            self.build_lbl.setFrame_(R(12, top, W - 60 - 104, 14))
+            self.site.setFrame_(R(W - 12 - 20 - 8 - 100, top - 1, 100, 16))
+            self.quit.setFrame_(R(W - 12 - 20, top - 2, 20, 18))
             self.histbtn.setImage_(symbol("chevron.down" if shown else "chevron.right", 9))
             self.histbtn.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_(
                 " SENT TO YOUR AGENT", {K.NSFontAttributeName: K.NSFont.systemFontOfSize_weight_(10, 0.3),
                                          K.NSForegroundColorAttributeName: K.NSColor.tertiaryLabelColor()}))
-            self.histbtn.setToolTip_("Hide what was sent to your agent" if shown
-                                     else "Show the last batches sent to your agent")
+            self.histbtn.setToolTip_("Hide the agent's status and what was sent to it" if shown
+                                     else "Show the agent's status and the last batches sent to it")
             W, H = self.W, self.H
-            hc = COMPACT_HEIGHT if compact else H - fold
+            hc = COMPACT_HEIGHT if compact else min(H, top + 23)
             f = self.panel.frame()
             top = f.origin.y + f.size.height
             self.panel.setFrame_display_(K.NSMakeRect(f.origin.x, top - hc, W, hc), True)
@@ -3704,7 +3722,6 @@ def run_app() -> None:
                     (HOME / "widget.json").write_text(json.dumps({"x": pos[0], "top": pos[1]}))
                 except OSError:
                     pass
-            self.syncCompact()
             if t - self.mic_checked > 3:  # microphones come and go
                 self.mic_checked = t
                 self.syncMic()
@@ -3719,6 +3736,7 @@ def run_app() -> None:
                 if problems:
                     self.banner_text.setStringValue_(" · ".join(p["text"] for p in problems))
                     self.banner_btn.setTitle_("Update" if problems[0]["kind"] == "skill" else "Settings")
+            self.syncCompact()
             rec = ctl.recording
             paused = ctl.paused_with_unsent()
             sync_overlays(self.panel)

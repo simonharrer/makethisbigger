@@ -87,7 +87,8 @@ visual-mode frames <n> --at 0:12 | --at "words said" | --from 0:10 --to 0:14  [-
                           #   their paths and one sheet image with all of them (read that first)
 visual-mode send --clipboard  # for the user, not for you: the batch goes to the clipboard to paste into a chat
 visual-mode copy [n]          # put batch n (default: latest) on the clipboard the same way
-visual-mode say "text"        # show a short status line from you in the widget
+visual-mode say "text"        # show a short status line from you in the widget (under "Sent to your agent",
+                          #   which the user may keep folded: say it in chat too)
 visual-mode watch [--once | --follow]  # one line per ready batch or error; --once ends after the next one;
                           #   --follow never ends on its own (the plugin's monitor runs it)
 visual-mode skill             # is this skill installed and current? (exit status 0 = yes)

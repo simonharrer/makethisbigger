@@ -14,9 +14,9 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | Display picker | Which display is recorded, or "No screen" to disable recording; remembered across restarts |
 | Deliver picker | Where the agent puts each batch's changes: a new pull request per batch from main, commits on main, one branch / pull request (asks for its name or #number), or no branch instructions (the batch says nothing about branches, commits or pull requests) |
 | Gear button | Opens the options window (below) |
-| ✨ line | The latest status message from the agent, with how long ago it came ("1 min ago") |
-| Sent to your agent | Folded away; click the heading to show the last 4 batches (and again to hide them): how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
+| Sent to your agent | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
+| Status, right of "Sent to your agent" | What the tool is doing (sending, processing) and errors; shown folded too |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
 | Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the version (`v1.0.1`, `+` = uncommitted changes; the tooltip has the build time and commit, a click opens that commit on GitHub) and visual-mode.com |
 | Power button | Quit (asks for a second click if there is unsent content) |
