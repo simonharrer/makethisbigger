@@ -6,7 +6,7 @@ description: Visual input for a coding agent. Iterate on a UI or app from the us
 # /visual: visual mode with visual-mode
 
 `visual-mode` (see https://github.com/simonharrer/visual-mode) records the screen the floating widget is on,
-the microphone, and the mouse cursor. The widget has a record/pause button, **Implement** (sends the batch to you), **Discard**, a display picker, the Deliver picker, a gear that opens
+the microphone, and the mouse cursor. The widget has a record/pause button, **Implement** (sends the batch to you), **Discard**, the Deliver picker, a display button (which display is recorded), a gear that opens
 the options window (microphone, auto-send, transcription, shortcuts, video) and a quit button.
 Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 - `SAID: "..."` lines (whisper transcript, any language, wall-clock aligned)
@@ -87,7 +87,7 @@ visual-mode frames <n> --at 0:12 | --at "words said" | --from 0:10 --to 0:14  [-
                           #   their paths and one sheet image with all of them (read that first)
 visual-mode send --clipboard  # for the user, not for you: the batch goes to the clipboard to paste into a chat
 visual-mode copy [n]          # put batch n (default: latest) on the clipboard the same way
-visual-mode say "text"        # show a short status line from you in the widget (under "Sent to your agent",
+visual-mode say "text"        # show a short status line from you in the widget (under "Log",
                           #   which the user may keep folded: say it in chat too)
 visual-mode watch [--once | --follow]  # one line per ready batch or error; --once ends after the next one;
                           #   --follow never ends on its own (the plugin's monitor runs it)
@@ -227,10 +227,10 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
   moment. `after` frames come on top. Anything left out can still be seen with `visual-mode frames`.
 - Batches sent with `visual-mode send --clipboard` (or the copy shortcut) go to the user's clipboard for a chat;
   `watch` does not show them to you.
-- The widget shows the unsent recorded time (frozen while paused) and a folded history ("Sent to your agent") of the last
+- The widget shows the unsent recorded time (frozen while paused) and a folded log ("Log") of the last
   4 batches (time, number, length, auto/manual, processing / → agent / skipped / failed).
   `visual-mode status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
-- The recorded screen is picked in the widget's "Screen:" dropdown, or with `visual-mode screens` /
+- The recorded screen is picked with the widget's display button (left of the gear), or with `visual-mode screens` /
   `visual-mode screen <n|name|none>` (default: the last pick, else the display the widget starts on).
   "No screen" disables recording (and pauses a running one). While the app runs and is not
   recording, the selected display shows a grey "Ready" frame. Picking a screen flashes

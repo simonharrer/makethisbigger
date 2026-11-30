@@ -110,10 +110,10 @@ reads the batch, changes the code, and reports back in the widget.
 /visual needs **Screen Recording** and **Microphone** permission for the app your agent runs in, for
 example the terminal (System Settings, Privacy & Security). The widget shows a banner while one is missing.
 
-In the widget you also pick the display and where the agent puts its changes: a new pull request per batch
-(the default), commits on main, one branch or pull request, or no instructions at all. **Discard** throws away
+In the widget you also pick where the agent puts its changes (a new pull request per batch, the default; commits
+on main; one branch or pull request; or no instructions at all) and, with the display button next to the gear, the display that is recorded. **Discard** throws away
 what was recorded but not sent yet. The display that is recorded has a frame around it, grey when ready and red
-while recording. **Sent to your agent** unfolds the agent's latest message and the last batches you sent.
+while recording. **Log** unfolds the agent's latest message and the last batches you sent.
 The gear opens the options: the microphone, automatic sending, how your speech is transcribed (languages, speech
 model, words to expect), shortcuts, and how long videos are kept.
 

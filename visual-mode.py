@@ -2343,7 +2343,7 @@ def run_app_tk(plat) -> None:
     status.pack(fill="x", pady=(8, 0))
     message = text(root, 9, fg, text="", wraplength=330, justify="left")
     message.pack(fill="x")
-    text(root, 8, dim, text="SENT TO YOUR AGENT").pack(fill="x", pady=(8, 0))
+    text(root, 8, dim, text="LOG").pack(fill="x", pady=(8, 0))
     history = [text(root, 9, dim, text="") for _ in range(4)]
     for h in history:
         h.pack(fill="x")
@@ -2793,7 +2793,7 @@ def run_app() -> None:
                    300: "Every 5 min"}
 
     COMPACT_HEIGHT = 88
-    WIDGET_MAX_HEIGHT = 350  # everything shown: banner, the agent's status and the history
+    WIDGET_MAX_HEIGHT = 322  # everything shown: banner, the agent's status and the history
 
     class VisualModeUI(K.NSObject):
         def build(self):
@@ -2926,20 +2926,9 @@ def run_app() -> None:
             self.drop = capsule(R(226, 48, W - 10 - 226, 30), "onDiscard:",
                                 "Throw away what was recorded but not sent yet (it never reaches the agent)")
 
-            # the recorded screen
-            icon(R(12, 92, 18, 18), "display", 13, secondary)
-            self.pick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 88, W - 42, 26), False)
-            self.pick.setBordered_(False)
-            self.pick.setFont_(K.NSFont.systemFontOfSize_(12))
-            self.pick.setTarget_(self)
-            self.pick.setAction_("onScreen:")
-            self.pick.setToolTip_("Which display is recorded")
-            v.addSubview_(self.pick)
-            self.pick_labels = []
-
-            # where Claude puts the changes of a batch
-            icon(R(12, 120, 18, 18), "arrow.triangle.branch", 13, secondary)
-            self.deliverpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 116, W - 42 - 30, 26), False)
+            # where Claude puts the changes of a batch: first, right under the buttons
+            icon(R(12, 92, 18, 18), "arrow.triangle.branch", 13, secondary)
+            self.deliverpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 88, W - 42 - 58, 26), False)
             self.deliverpick.setBordered_(False)
             self.deliverpick.setFont_(K.NSFont.systemFontOfSize_(12))
             self.deliverpick.setTarget_(self)
@@ -2948,15 +2937,19 @@ def run_app() -> None:
                                          " (No branch instructions: the batch says nothing about it)")
             v.addSubview_(self.deliverpick)
             self.deliver_items = []
+            # the recorded display: a button left of the gear, whose menu lists the displays
+            self.screenbtn = icon_button(R(W - 12 - 24 - 28, 91, 24, 20), "display", 13, secondary,
+                                         "onScreenButton:", "Which display is recorded")
+            self.screen_key = None
             # everything else: microphone, auto-send, transcription, shortcuts, … in the options window
-            self.gearbtn = icon_button(R(W - 12 - 24, 119, 24, 20), "gearshape", 13, secondary, "onOptions:",
+            self.gearbtn = icon_button(R(W - 12 - 24, 91, 24, 20), "gearshape", 13, secondary, "onOptions:",
                                        "Options: microphone, auto-send, transcription, shortcuts, …")
             self.ring_shown, self.ringwin, self.ringtimer, self.ringmons, self.ring_rec = None, None, None, [], None
             self.note_shown = None
             self.mic_items, self.mic_key, self.mic_checked = [], None, 0.0
             self.hotkeys = None  # created on first use
 
-            separator(150)
+            separator(122)
             self.stat = label(R(12, 158, W - 24, 15), 11, secondary)
             self.stat.setAlignment_(K.NSTextAlignmentRight)
             self.claude_icon = icon(R(11, 176, 16, 15), "sparkles", 11, K.NSColor.systemOrangeColor())
@@ -3325,8 +3318,25 @@ def run_app() -> None:
             if 0 <= i < len(self.auto_steps):
                 ctl.set_auto(self.auto_steps[i])
 
+        def onScreenButton_(self, sender):
+            """The display button's menu: every display, and "No screen"; the recorded one has a check mark."""
+            menu = K.NSMenu.alloc().init()
+            menu.setAutoenablesItems_(False)
+            current = ctl.screen["label"] if ctl.screen else None
+            for pos, title in [(i, s["label"]) for i, s in enumerate(ctl.screens, 1)] + [(0, "No screen")]:
+                if pos == 0:
+                    menu.addItem_(K.NSMenuItem.separatorItem())
+                it = menu.addItemWithTitle_action_keyEquivalent_(title, "onScreen:", "")
+                it.setTarget_(self)
+                it.setTag_(pos)
+                it.setState_(K.NSControlStateValueOn if title == current or (pos == 0 and not current)
+                             else K.NSControlStateValueOff)
+            log("ui click: screen button", screens=len(ctl.screens))
+            menu.popUpMenuPositioningItem_atLocation_inView_(None, K.NSMakePoint(0, -4), sender)
+
         def onScreen_(self, sender):
-            pos = int(sender.indexOfSelectedItem())  # 0 = "No screen"
+            pos = int(sender.tag())  # 0 = "No screen"
+            log("ui screen", pick=pos or "none")
             threading.Thread(target=ctl.select_screen, args=(pos or "none",), daemon=True).start()
 
         def onQuit_(self, sender):
@@ -3368,7 +3378,7 @@ def run_app() -> None:
         def syncCompact(self):
             """Lay out the lower part of the widget and size the window to it. Compact shows the top only:
             timer, name and the three buttons. Otherwise, under the pickers: the banner while there is one,
-            then "Sent to your agent", which unfolds the status, the agent's latest message and the last
+            then "Log", which unfolds the agent's latest message and the last
             batches. The window grows and shrinks at the bottom, so the buttons stay where they are."""
             compact = bool(config_value("compact", False))
             shown = bool(config_value("history", False))
@@ -3378,12 +3388,12 @@ def run_app() -> None:
             self.layout_key = (compact, shown, banner)
             self.compact = compact
             R, W = self.R, self.W
-            top = 156
+            top = 128
             if banner:
                 self.banner.setFrame_(R(10, top, W - 20, 40))
                 top += 46
-            self.histbtn.setFrame_(R(8, top, 150, 17))
-            self.stat.setFrame_(R(164, top + 1, W - 12 - 164, 15))  # status and errors: shown folded too
+            self.histbtn.setFrame_(R(8, top, 60, 17))
+            self.stat.setFrame_(R(76, top + 1, W - 12 - 76, 15))  # status and errors: shown folded too
             top += 21
             for view in [self.claude_icon, self.msg, *self.hist_icons, *self.hist]:
                 view.setHidden_(not shown)
@@ -3401,7 +3411,7 @@ def run_app() -> None:
             self.quit.setFrame_(R(W - 12 - 20, top - 2, 20, 18))
             self.histbtn.setImage_(symbol("chevron.down" if shown else "chevron.right", 9))
             self.histbtn.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_(
-                " SENT TO YOUR AGENT", {K.NSFontAttributeName: K.NSFont.systemFontOfSize_weight_(10, 0.3),
+                " LOG", {K.NSFontAttributeName: K.NSFont.systemFontOfSize_weight_(10, 0.3),
                                          K.NSForegroundColorAttributeName: K.NSColor.tertiaryLabelColor()}))
             self.histbtn.setToolTip_("Hide the agent's status and what was sent to it" if shown
                                      else "Show the agent's status and the last batches sent to it")
@@ -3670,14 +3680,14 @@ def run_app() -> None:
         # -- refresh ---------------------------------------------------------------------------
 
         def syncPicker(self):
-            labels = ["No screen"] + [s["label"] for s in ctl.screens]
-            if labels != self.pick_labels:
-                self.pick.removeAllItems()
-                self.pick.addItemsWithTitles_(labels)
-                self.pick_labels = labels
-            i = labels.index(ctl.screen["label"]) if ctl.screen and ctl.screen["label"] in labels else 0
-            if self.pick.indexOfSelectedItem() != i:
-                self.pick.selectItemAtIndex_(i)
+            label = ctl.screen["label"] if ctl.screen else None
+            if label != self.screen_key:  # the button tells which display is recorded
+                self.screen_key = label
+                self.screenbtn.setImage_(symbol("display" if label else "display.trianglebadge.exclamationmark", 13))
+                self.screenbtn.setContentTintColor_(K.NSColor.secondaryLabelColor() if label
+                                                    else K.NSColor.systemOrangeColor())
+                self.screenbtn.setToolTip_(f"Recorded display: {label} (click to pick another)" if label
+                                           else "No display is recorded: click to pick one")
             steps = AUTO_STEPS + ([ctl.auto] if ctl.auto not in AUTO_STEPS else [])
             if steps != self.auto_steps:
                 self.autopick.removeAllItems()
