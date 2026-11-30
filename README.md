@@ -29,14 +29,35 @@ For macOS with [Homebrew](https://brew.sh) (tested on Apple Silicon). The [insta
    batch as it arrives
 5. installs the skill for other coding agents (`~/.agents/skills`: Codex, Gemini CLI, opencode, …)
 
-The plugin alone, once the tool is installed:
+Run it again to update. You can also [install by hand](docs/reference.md#install-by-hand), and there is an
+experimental [Windows version](docs/reference.md#windows-experimental).
+
+### As a Claude Code plugin
+
+The installer adds the plugin when it finds the `claude` command. To add it yourself, for example when you
+installed the tool before the plugin existed, type this in a Claude Code session:
+
+```
+/plugin marketplace add simonharrer/visual-mode
+/plugin install visual-mode@visual-mode
+/reload-plugins
+```
+
+or run this in the shell:
 
 ```sh
 claude plugin install visual-mode --marketplace simonharrer/visual-mode
 ```
 
-Run it again to update. You can also [install by hand](docs/reference.md#install-by-hand), and there is an
-experimental [Windows version](docs/reference.md#windows-experimental).
+The plugin brings the `/visual` skill and a monitor that hands Claude each batch as it arrives, so Claude does
+not have to keep a watch running itself. It does not install the tool: run the installer above first.
+
+- **Coming from the skill?** `visual-mode skill install plugin` installs the plugin and removes the personal
+  copy in `~/.claude/skills/visual` (a backup goes to `~/.visual-mode/skill-previous`); two skills called
+  `visual` would get in each other's way.
+- **Update:** `claude plugin marketplace update visual-mode` and `claude plugin update visual-mode@visual-mode`,
+  then restart Claude Code or run `/reload-plugins`.
+- **Remove:** `claude plugin uninstall visual-mode@visual-mode`.
 
 ## Use
 
