@@ -7,8 +7,12 @@
 #   1. installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing
 #   2. downloads the speech model (about 1.6 GB, once) to ~/.local/share/whisper-models
 #   3. puts visual-mode in ~/.local/share/visual-mode and links the command into ~/.local/bin
-#   4. installs the skill for your coding agent (Claude Code, and ~/.agents/skills for Codex, Gemini CLI, …)
-# Run it again to update. Set VISUAL_MODE_APP or VISUAL_MODE_BIN to use other folders.
+#   4. Claude Code: adds this repository as a plugin marketplace and installs the visual-mode plugin
+#      (the /visual skill and a monitor that hands Claude each batch); without the claude command, the skill
+#      goes to ~/.claude/skills instead
+#   5. installs the skill for other coding agents (~/.agents/skills: Codex, Gemini CLI, opencode, …)
+# Run it again to update. Set VISUAL_MODE_APP or VISUAL_MODE_BIN to use other folders, and
+# VISUAL_MODE_NO_PLUGIN=1 to keep the skill in ~/.claude/skills instead of the Claude Code plugin.
 set -eu
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
@@ -68,7 +72,12 @@ else
   ln -sfn "$APP/visual-mode.py" "$BIN/visual-mode"
 fi
 
-say "Skill for your coding agent (the first run also fetches the Python packages)"
+if command -v claude >/dev/null 2>&1 && [ -z "${VISUAL_MODE_NO_PLUGIN:-}" ]; then
+  say "Claude Code: the visual-mode plugin (the first run also fetches the Python packages)"
+  "$BIN/visual-mode" skill install plugin || say "Note: the plugin could not be installed; the skill goes to ~/.claude/skills instead"
+fi
+
+say "Skill for your coding agents"
 "$BIN/visual-mode" skill install
 
 case ":$PATH:" in
@@ -81,6 +90,7 @@ cat <<EOF
 visual-mode is installed.
 
   1. Open your coding agent in the project you want to improve and type: /visual
+     (a Claude Code session that was already open needs /reload-plugins first)
   2. Press Record, talk and point, press Send.
 
 The first recording asks for Screen Recording and Microphone permission for the app your agent runs in
