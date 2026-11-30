@@ -6,7 +6,8 @@ description: Visual input for a coding agent. Iterate on a UI or app from the us
 # /visual: visual mode with visual-mode
 
 `visual-mode` (see https://github.com/simonharrer/visual-mode) records the screen the floating widget is on,
-the microphone, and the mouse cursor. The widget has a record/pause button, **Send**, **Discard**, a display picker, auto-send (off, 30s, 1m, 2m, 5m) and a quit button.
+the microphone, and the mouse cursor. The widget has a record/pause button, **Send**, **Discard**, a display picker, the Deliver picker, a gear that opens
+the options window (microphone, auto-send, transcription, shortcuts, video) and a quit button.
 Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 - `SAID: "..."` lines (whisper transcript, any language, wall-clock aligned)
 - for each sentence: where the cursor rested or clicked while it was said, as a `zoom` crop and a `full` frame,
@@ -22,13 +23,21 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,
 Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can do, both ways are given.
 
+Plugin folder: `${CLAUDE_PLUGIN_ROOT}`
+
+If the plugin folder above is a real path, Claude Code loaded this skill from the **visual-mode plugin**. Its
+monitor ("visual-mode batches") started with this skill and follows `visual-mode watch --follow` for the whole
+session: its lines arrive as notifications by themselves. Then do not arm a watch of your own (no Monitor, no
+`watch --once`), and do not re-arm anything when the app stops or is idle. If it is still a placeholder in braces
+(starting with a dollar sign), there is no plugin: follow the watch yourself as described under "Feedback loop".
+
 ## Typed `/visual`? Start right away
 
 `/visual` (or "start visual mode") with nothing else means: start the tool now, without asking back.
 
 1. `visual-mode skill` (next section; update the skill if it says so).
 2. `visual-mode launch`, run from the repository of the app the user is working on. The widget appears.
-3. Follow `visual-mode watch` as described under "Feedback loop".
+3. Follow `visual-mode watch` as described under "Feedback loop" (with the plugin, its monitor already does).
 4. Tell the user in one line: press Record, talk while pointing, press Send.
 
 Words after the command (`/visual the checkout page`) are context for the batches that follow, not a task to
@@ -36,12 +45,14 @@ start on before the first batch arrives.
 
 ## Is this skill current?
 
-Run `visual-mode skill` once before you start. It lists where the skill is installed (Claude Code:
-`~/.claude/skills`; Codex, Gemini CLI, opencode and others: `~/.agents/skills`) and whether each copy is this
-version: `current`, `outdated`, `old name` (a skill folder of an earlier name: `makethisbigger` or `screenfeed`) or `missing`.
-Exit status 0 means the skill is active and current. If a copy is `outdated` or `old name`, tell the user, run
-`visual-mode skill install`, and read the installed `SKILL.md` again before you go on: commands may have
-changed. `visual-mode watch` prints `VISUAL-MODE NOTE the installed skill is outdated` in that case, and
+Run `visual-mode skill` once before you start. It lists where the skill is installed (Claude Code: the
+visual-mode plugin, or `~/.claude/skills`; Codex, Gemini CLI, opencode and others: `~/.agents/skills`) and whether
+each copy is this version: `current`, `outdated`, `old name` (a skill folder of an earlier name: `makethisbigger`
+or `screenfeed`) or `missing`. With the plugin, a personal copy in `~/.claude/skills` counts as outdated: it would
+take `/visual` from the plugin. Exit status 0 means the skill is active and current. If a copy is `outdated` or
+`old name`, tell the user, run `visual-mode skill install` (it updates the plugin through Claude Code and removes
+the personal copy next to it), and read the skill again before you go on: commands may have changed. A plugin
+update takes effect after `/reload-plugins` or in the next session; say so. `visual-mode watch` prints `VISUAL-MODE NOTE the installed skill is outdated` in that case, and
 the widget shows a banner with an Update button.
 
 ## Control (shell)
@@ -58,13 +69,16 @@ visual-mode deliver [pr | main | branch <name or #PR> | none]  # where batches g
                           #   one branch/PR, or none (the batch carries no branch instructions)
 visual-mode audio [<name> | default | none]  # show or pick the microphone (a close one transcribes better)
 visual-mode languages [en,de|auto]  # spoken languages (default en,de); others are re-read in the last allowed one
+visual-mode model [name]      # show or pick the speech model (others are downloaded in the options window)
+visual-mode words [text | off]  # names and terms whisper should spell right (its prompt)
+visual-mode options           # open the options window
 visual-mode workdir [path]    # repo whose open PRs and branches the Deliver dialog suggests; launch/watch
                           #   remember the git repo they run in, so run them from the app's repo
-visual-mode note on | off     # show/hide the note on the recorded screen (also the eye in the widget);
+visual-mode note on | off     # show/hide the note on the recorded screen (also in the options);
                           #   the coloured frame stays
 visual-mode compact on | off  # widget small (timer and the three buttons only) or whole
-visual-mode shortcut [record | send <keys | off>]  # system-wide shortcuts, e.g. shortcut record ctrl+alt+r
-visual-mode ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also the cursor button)
+visual-mode shortcut [record | send | copy <keys | off>]  # system-wide shortcuts, e.g. shortcut record ctrl+alt+r
+visual-mode ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also in the options)
 visual-mode auto 60 | off     # periodic sending
 visual-mode frames <n> --at 0:12 | --at "words said" | --from 0:10 --to 0:14  [--count 8] [--full]
                           # a closer look: more frames around a moment of batch n, from its video; prints
@@ -72,9 +86,10 @@ visual-mode frames <n> --at 0:12 | --at "words said" | --from 0:10 --to 0:14  [-
 visual-mode send --clipboard  # for the user, not for you: the batch goes to the clipboard to paste into a chat
 visual-mode copy [n]          # put batch n (default: latest) on the clipboard the same way
 visual-mode say "text"        # show a short status line from you in the widget
-visual-mode watch [--once]    # one line per ready batch or error; --once ends after the next one
+visual-mode watch [--once | --follow]  # one line per ready batch or error; --once ends after the next one;
+                          #   --follow never ends on its own (the plugin's monitor runs it)
 visual-mode skill             # is this skill installed and current? (exit status 0 = yes)
-visual-mode skill install [claude | agents | <skills folder>]   # install or update it
+visual-mode skill install [plugin | claude | agents | <skills folder>]   # install or update it
 visual-mode status            # JSON state
 visual-mode quit
 ```
@@ -86,6 +101,10 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 1. `visual-mode launch`, then follow `visual-mode watch`. It prints one line per ready batch
    (`VISUAL-MODE BATCH n ready ... :: "<speech>"`) or error (`VISUAL-MODE ERROR ...`). How you follow it
    depends on your harness:
+   - Claude Code with the visual-mode plugin (the plugin folder at the top is a real path): nothing to do, the
+     plugin's monitor delivers these lines as notifications. Skip the rest of this step. When it says
+     `VISUAL-MODE app stopped running`, one short line in chat is enough; the next `/visual` launches the app
+     again and the same monitor goes on.
    - If you can keep a command running and be woken by each line it prints, do that (Claude Code: arm a
      Monitor with command `visual-mode watch`, timeout 1800000 ms, description "visual-mode batches").
    - Otherwise run `visual-mode watch --once` with the longest timeout your shell tool allows. It ends

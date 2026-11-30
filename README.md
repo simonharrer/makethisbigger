@@ -25,7 +25,15 @@ For macOS with [Homebrew](https://brew.sh) (tested on Apple Silicon). The [insta
 1. installs ffmpeg, whisper-cpp and uv with Homebrew, if they are missing
 2. downloads the speech model (about 1.6 GB, once)
 3. puts the tool in `~/.local/share/visual-mode` and links the command into `~/.local/bin`
-4. installs the skill for your coding agent
+4. for Claude Code, installs the visual-mode plugin: the `/visual` skill, and a monitor that hands Claude each
+   batch as it arrives
+5. installs the skill for other coding agents (`~/.agents/skills`: Codex, Gemini CLI, opencode, …)
+
+The plugin alone, once the tool is installed:
+
+```sh
+claude plugin install visual-mode --marketplace simonharrer/visual-mode
+```
 
 Run it again to update. You can also [install by hand](docs/reference.md#install-by-hand), and there is an
 experimental [Windows version](docs/reference.md#windows-experimental).
@@ -39,10 +47,11 @@ reads the batch, changes the code, and reports back in the widget.
 /visual needs **Screen Recording** and **Microphone** permission for the app your agent runs in, for
 example the terminal (System Settings, Privacy & Security). The widget shows a banner while one is missing.
 
-In the widget you also pick the display and the microphone, turn on automatic sending, and choose where the
-agent puts its changes: a new pull request per batch (the default), commits on main, one branch or pull
-request, or no instructions at all. **Discard** throws away what was recorded but not sent yet. The display
-that is recorded has a frame around it, grey when ready and red while recording.
+In the widget you also pick the display and where the agent puts its changes: a new pull request per batch
+(the default), commits on main, one branch or pull request, or no instructions at all. **Discard** throws away
+what was recorded but not sent yet. The display that is recorded has a frame around it, grey when ready and red
+while recording. The gear opens the options: the microphone, automatic sending, how your speech is transcribed
+(languages, speech model, words to expect), shortcuts, and how long videos are kept.
 
 To try it, serve [`example/`](example/), a small orders page with a few flaws on purpose, and say what bothers
 you while pointing at it:

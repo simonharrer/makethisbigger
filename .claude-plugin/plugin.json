@@ -1,0 +1,14 @@
+{
+  "name": "visual-mode",
+  "displayName": "/visual",
+  "description": "Visual mode for Claude Code: talk and point at your screen, and Claude changes the code. Records screen, microphone and mouse cursor on macOS and hands Claude batches of what you said and where you pointed.",
+  "author": {
+    "name": "Simon Harrer",
+    "url": "https://github.com/simonharrer"
+  },
+  "homepage": "https://visual-mode.com",
+  "repository": "https://github.com/simonharrer/visual-mode",
+  "license": "MIT",
+  "icon": "./site/icon-512.png",
+  "keywords": ["screen-recording", "voice", "feedback", "ui", "macos"]
+}

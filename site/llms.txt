@@ -54,7 +54,7 @@ You choose in the widget: a new pull request for every batch, commits on main, o
 
 - [README](https://raw.githubusercontent.com/simonharrer/visual-mode/main/README.md): install, use, how it works, troubleshooting, privacy
 - [Reference](https://raw.githubusercontent.com/simonharrer/visual-mode/main/docs/reference.md): the widget, the command line, keyboard shortcuts, the skill, configuration, how recording works, Windows (experimental), installing by hand
-- [Agent skill](https://raw.githubusercontent.com/simonharrer/visual-mode/main/skill/SKILL.md): how a coding agent reads a batch and delivers the changes
+- [Agent skill](https://raw.githubusercontent.com/simonharrer/visual-mode/main/skills/visual/SKILL.md): how a coding agent reads a batch and delivers the changes
 - [Install script](https://visual-mode.com/install.sh): what the one-line install runs
 - [Example app](https://github.com/simonharrer/visual-mode/tree/main/example): a small page with deliberate flaws to try the tool on
 

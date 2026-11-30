@@ -49,15 +49,21 @@ Commands:
                            default = the system's input, none = record without sound
   visual-mode languages [x,y|auto]  show or set the spoken languages (default en,de); others are re-read
                            in the last allowed one (whisper invents foreign text on silence)
+  visual-mode model [name]     show or pick the speech model (others are downloaded in the options window)
+  visual-mode words [text|off] names and terms to expect: whisper spells them right
+  visual-mode options          open the options window (microphone, auto-send, transcription, shortcuts, …)
   visual-mode auto <sec|off>   send automatically every <sec> seconds
   visual-mode say <text>       show a message from the agent in the widget
   visual-mode status           JSON status
-  visual-mode watch [--once]   print one line per ready batch, for the agent to follow; --once ends after
-                           the next batch or error (for agents that cannot follow a running command)
+  visual-mode watch [--once | --follow]   print one line per ready batch, for the agent to follow; --once
+                           ends after the next batch or error (for agents that cannot follow a running
+                           command); --follow never ends on its own (the Claude Code plugin's monitor)
   visual-mode skill            is the agent skill installed, and is it this version? (exit status 0 = yes)
-  visual-mode skill install [claude | agents | <skills folder>]   install or update it: for Claude Code
-                           (~/.claude/skills), for Codex, Gemini CLI, opencode and others (~/.agents/skills);
-                           without a target, wherever it is installed and for every agent found
+  visual-mode skill install [plugin | claude | agents | <skills folder>]   install or update it: the Claude
+                           Code plugin (adds this repository as a marketplace and installs visual-mode from it),
+                           Claude Code's personal skills (~/.claude/skills), Codex, Gemini CLI, opencode and
+                           others (~/.agents/skills); without a target, wherever it is installed and for every
+                           agent found. With the plugin, the skill is updated through Claude Code
   visual-mode skill show       print the skill (for an agent without skill support: read and follow it)
   visual-mode quit             stop the app (unsent content is sent as a recovered batch on next start)
 
@@ -745,6 +751,7 @@ class Controller:
         self.last_batch: dict | None = None
         self.history: deque = deque(maxlen=20)  # newest first: sent batches and their fate
         self.busy = 0
+        self.want_options = False  # `visual-mode options`: the widget shows the options window
         self.batch_no = self._next_batch_no()
         self.jobs: queue.Queue = queue.Queue()
         self._recover()
@@ -1452,9 +1459,85 @@ def set_config(key: str, value) -> None:
     CONFIG.write_text(json.dumps(cfg))
 
 
+# -- how speech is transcribed, and how long videos stay (options window and CLI; config.json wins over the
+# -- environment variables) -------------------------------------------------------------------------------------
+WHISPER_MODELS = [  # whisper.cpp models offered: file, name, download size, what it is good for
+    ("ggml-large-v3-turbo.bin", "Large v3 turbo", "1.6 GB", "best quality"),
+    ("ggml-large-v3-turbo-q5_0.bin", "Large v3 turbo, compressed", "574 MB", "nearly as good, less memory"),
+    ("ggml-small.bin", "Small", "488 MB", "faster, more mistakes"),
+    ("ggml-base.bin", "Base", "148 MB", "fastest, most mistakes"),
+]
+MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
+MODEL_DOWNLOADS: dict[str, dict] = {}  # file -> {"done": bytes, "total": bytes, "error": str | None}
+
+
+def model_dir() -> Path:
+    return Path(MODEL).expanduser().parent
+
+
+def whisper_model() -> str:
+    """The speech model: the one picked in the options (`visual-mode model`) while its file exists, else
+    VISUAL_MODE_WHISPER_MODEL or the default."""
+    picked = str(config_value("whisper_model") or "")
+    if picked:
+        path = Path(picked).expanduser() if "/" in picked else model_dir() / picked
+        if path.exists():
+            return str(path)
+    return MODEL
+
+
+def installed_models() -> list[str]:
+    """File names of the whisper models in the model folder."""
+    return sorted(p.name for p in model_dir().glob("ggml-*.bin") if p.stat().st_size > 1_000_000)
+
+
+def download_model(file: str) -> None:
+    """Fetch a model of WHISPER_MODELS into the model folder (in a thread) and pick it when it is there."""
+    if file not in {m[0] for m in WHISPER_MODELS} or MODEL_DOWNLOADS.get(file, {}).get("running"):
+        return
+    state = MODEL_DOWNLOADS[file] = {"done": 0, "total": 0, "error": None, "running": True}
+
+    def run():
+        part = model_dir() / (file + ".part")
+        try:
+            model_dir().mkdir(parents=True, exist_ok=True)
+            log("model download", file=file)
+            with urllib.request.urlopen(MODEL_URL + file, timeout=60) as r, part.open("wb") as f:
+                state["total"] = int(r.headers.get("Content-Length") or 0)
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+                    state["done"] += len(chunk)
+            if state["total"] and state["done"] != state["total"]:
+                raise OSError(f"got {state['done']} of {state['total']} bytes")
+            part.rename(model_dir() / file)
+            set_config("whisper_model", file)
+            log("model downloaded", file=file, bytes=state["done"])
+        except Exception as e:  # noqa: BLE001
+            part.unlink(missing_ok=True)
+            state["error"] = str(e)
+            log_exc("model download failed", e, file=file)
+        finally:
+            state["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="model-download").start()
+
+
+def transcription_words() -> str:
+    """Names and terms to expect: given to whisper as a prompt, so it spells them right."""
+    return str(config_value("words") or "").strip()
+
+
+def video_hours() -> float:
+    """How long a batch keeps its video (without sound) for `visual-mode frames`; 0 = not at all."""
+    value = config_value("video_hours")
+    return VIDEO_HOURS if value is None else float(value)
+
+
 def run_whisper(wav: Path, out: Path, lang: str) -> dict:
-    subprocess.run([WHISPER, "-m", MODEL, "-l", lang, "-oj", "-of", str(out), "-np", "-ml", "90",
-                    "-sow", "-sns", "-f", str(wav)], capture_output=True, check=True, timeout=900)
+    words = transcription_words()
+    subprocess.run([WHISPER, "-m", whisper_model(), "-l", lang, "-oj", "-of", str(out), "-np", "-ml", "90",
+                    "-sow", "-sns", "-f", str(wav)] + (["--prompt", words] if words else []),
+                   capture_output=True, check=True, timeout=900)
     return json.loads(out.with_suffix(".json").read_text(errors="replace"))
 
 
@@ -1471,6 +1554,7 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int) -> tuple[li
         log("transcribe skipped: too quiet", seg=seg.path.name)
         return [], None
     global _last_language
+    words = transcription_words()
     out = workdir / f"speech-{i}"
     allowed = languages()
     data = run_whisper(wav, out, allowed[0] if len(allowed) == 1 else "auto")
@@ -1486,8 +1570,8 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int) -> tuple[li
     res = []
     for s in data.get("transcription", []):
         text = s.get("text", "").strip()
-        if is_junk(text):
-            continue
+        if is_junk(text) or (words and text.lower().strip(" .") == words.lower().strip(" .")):
+            continue  # whisper can repeat its prompt on near-silence
         res.append((base + s["offsets"]["from"] / 1000, base + s["offsets"]["to"] / 1000, text))
     return res, data.get("result", {}).get("language")
 
@@ -1933,7 +2017,8 @@ def process_batch(job: dict, d: Path) -> dict:
 
     # 4. the video, kept for a closer look (`visual-mode frames`): without sound unless VISUAL_MODE_KEEP_VIDEO=1
     video_until = None
-    if KEEP_VIDEO or VIDEO_HOURS > 0:
+    hours = video_hours()
+    if KEEP_VIDEO or hours > 0:
         clips = []
         for i, c in enumerate(segs):
             dst = d / f"video-{i}.mkv"
@@ -1946,7 +2031,7 @@ def process_batch(job: dict, d: Path) -> dict:
                 clips.append(dict(file=dst.name, screen=c.screen, actual_start=c.actual_start, duration=c.duration,
                                   clip_from=c.clip_from, clip_to=c.clip_to, capture=c.capture, lag=c.lag))
         if clips:
-            video_until = None if KEEP_VIDEO else now() + VIDEO_HOURS * 3600
+            video_until = None if KEEP_VIDEO else now() + hours * 3600
             (d / "video.json").write_text(json.dumps({"until": video_until, "kept": True, "clips": clips}))
 
     # 5. timeline.md, and batch.json with what it is made of (for `visual-mode copy`)
@@ -2411,6 +2496,9 @@ def api_handler(ctl, quit_soon):
                     ctl.claude_msg = body.strip()
                     ctl.claude_msg_at = now()
                     return self.reply({"ok": True})
+                if u.path == "/options":
+                    ctl.want_options = True
+                    return self.reply({"ok": True})
                 if u.path == "/quit":
                     self.reply({"ok": True})
                     quit_soon()
@@ -2689,7 +2777,7 @@ def run_app() -> None:
 
     class VisualModeUI(K.NSObject):
         def build(self):
-            W, H = 340, 342
+            W, H = 340, 314
             self.W, self.H = W, H
             vf = K.NSScreen.mainScreen().visibleFrame()
             rect = K.NSMakeRect(vf.origin.x + vf.size.width - W - 24, vf.origin.y + 24, W, H)
@@ -2817,9 +2905,9 @@ def run_app() -> None:
             self.drop = capsule(R(226, 48, W - 10 - 226, 30), "onDiscard:",
                                 "Throw away what was recorded but not sent yet (it never reaches the agent)")
 
-            # screen + auto-send pickers
+            # the recorded screen
             icon(R(12, 92, 18, 18), "display", 13, secondary)
-            self.pick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 88, 172, 26), False)
+            self.pick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 88, W - 42, 26), False)
             self.pick.setBordered_(False)
             self.pick.setFont_(K.NSFont.systemFontOfSize_(12))
             self.pick.setTarget_(self)
@@ -2827,19 +2915,10 @@ def run_app() -> None:
             self.pick.setToolTip_("Which display is recorded")
             v.addSubview_(self.pick)
             self.pick_labels = []
-            icon(R(208, 92, 18, 18), "timer", 13, secondary)
-            self.autopick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(226, 88, W - 12 - 226, 26), False)
-            self.autopick.setBordered_(False)
-            self.autopick.setFont_(K.NSFont.systemFontOfSize_(12))
-            self.autopick.setTarget_(self)
-            self.autopick.setAction_("onAuto:")
-            self.autopick.setToolTip_("Send automatically (batches without speech are skipped)")
-            v.addSubview_(self.autopick)
-            self.auto_steps = []
 
             # where Claude puts the changes of a batch
             icon(R(12, 120, 18, 18), "arrow.triangle.branch", 13, secondary)
-            self.deliverpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 116, W - 70 - 26, 26), False)
+            self.deliverpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 116, W - 42 - 30, 26), False)
             self.deliverpick.setBordered_(False)
             self.deliverpick.setFont_(K.NSFont.systemFontOfSize_(12))
             self.deliverpick.setTarget_(self)
@@ -2848,35 +2927,21 @@ def run_app() -> None:
                                          " (No branch instructions: the batch says nothing about it)")
             v.addSubview_(self.deliverpick)
             self.deliver_items = []
-            # show / hide the note on the recorded screen ("Ready …", "● REC …"); the frame stays
-            self.notebtn = icon_button(R(W - 12 - 24, 119, 24, 20), "eye", 13, secondary, "onNote:",
-                                       "Show or hide the note on the recorded screen (the frame stays)")
-            self.note_shown = None
-            # a red ring around the mouse cursor on screen, like the one in the frames
-            self.ringbtn = icon_button(R(W - 12 - 24 - 26, 118, 24, 22), "circle", 13, secondary, "onRing:",
-                                       "Show a ring around the mouse cursor")
-            self.ringbtn.setImage_(logo_image(20, with_ring=False))  # the cursor alone: no ring shown
+            # everything else: microphone, auto-send, transcription, shortcuts, … in the options window
+            self.gearbtn = icon_button(R(W - 12 - 24, 119, 24, 20), "gearshape", 13, secondary, "onOptions:",
+                                       "Options: microphone, auto-send, transcription, shortcuts, …")
             self.ring_shown, self.ringwin, self.ringtimer, self.ringmons, self.ring_rec = None, None, None, [], None
-
-            # which microphone records
-            icon(R(12, 148, 18, 18), "mic", 13, secondary)
-            self.micpick = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(30, 144, W - 42, 26), False)
-            self.micpick.setBordered_(False)
-            self.micpick.setFont_(K.NSFont.systemFontOfSize_(12))
-            self.micpick.setTarget_(self)
-            self.micpick.setAction_("onMic:")
-            self.micpick.setToolTip_("Which microphone records (a change applies from the next Record or Resume)")
-            v.addSubview_(self.micpick)
+            self.note_shown = None
             self.mic_items, self.mic_key, self.mic_checked = [], None, 0.0
             self.hotkeys = None  # created on first use
 
-            separator(178)
-            self.stat = label(R(12, 186, W - 24, 15), 11, secondary)
-            self.claude_icon = icon(R(11, 204, 16, 15), "sparkles", 11, K.NSColor.systemOrangeColor())
-            self.msg = label(R(30, 204, W - 42, 15), 11, K.NSColor.labelColor())
+            separator(150)
+            self.stat = label(R(12, 158, W - 24, 15), 11, secondary)
+            self.claude_icon = icon(R(11, 176, 16, 15), "sparkles", 11, K.NSColor.systemOrangeColor())
+            self.msg = label(R(30, 176, W - 42, 15), 11, K.NSColor.labelColor())
 
             # permission banner: over the status and Claude lines while something is missing
-            self.banner = K.NSView.alloc().initWithFrame_(R(10, 182, W - 20, 40))
+            self.banner = K.NSView.alloc().initWithFrame_(R(10, 154, W - 20, 40))
             self.banner.setWantsLayer_(True)
             self.banner.layer().setCornerRadius_(8)
             self.banner.layer().setBackgroundColor_(K.NSColor.colorWithRed_green_blue_alpha_(0.45, 0.33, 0.05, 0.95).CGColor())
@@ -2903,12 +2968,12 @@ def run_app() -> None:
             v.addSubview_(self.banner)
             self.permissions_checked = 0.0
 
-            separator(228)
-            hdr = label(R(12, 236, 200, 13), 10, tertiary, weight=0.3)
+            separator(200)
+            hdr = label(R(12, 208, 200, 13), 10, tertiary, weight=0.3)
             hdr.setStringValue_("SENT TO YOUR AGENT")
             self.hist_icons, self.hist = [], []
             for i in range(4):
-                top = 253 + 17 * i
+                top = 225 + 17 * i
                 self.hist_icons.append(icon(R(11, top, 15, 15), "circle", 11, tertiary))
                 self.hist.append(label(R(30, top, W - 42, 15), 11, secondary, mono=True))
 
@@ -2951,6 +3016,7 @@ def run_app() -> None:
 
             self.mi_widget = menu_item("Hide widget", "onToggleWidget:")
             self.mi_compact = menu_item("Compact widget", "onCompact:")
+            menu_item("Options…", "onOptions:")
             menu.addItem_(K.NSMenuItem.separatorItem())
             self.mi_rec = menu_item("Record", "onMenuRec:")
             self.mi_send = menu_item("Send", "onMenuSend:")
@@ -2965,9 +3031,248 @@ def run_app() -> None:
             self.tick_error_logged = 0.0
             self.fast_until = 0.0  # refresh at full rate until then (right after a click)
             self.slow_logged = 0.0
+            self.buildOptions()
             p.orderFrontRegardless()
             p.invalidateShadow()
             return self
+
+        @objc.python_method
+        def buildOptions(self):
+            """The options window: everything but the screen and the deliver mode, which stay in the widget.
+            Built once, hidden; the gear button, the menu-bar menu and `visual-mode options` show it."""
+            W, H = 480, 500
+            w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+                K.NSMakeRect(0, 0, W, H), K.NSWindowStyleMaskTitled | K.NSWindowStyleMaskClosable,
+                K.NSBackingStoreBuffered, False)
+            w.setTitle_(f"{TOOL_LABEL} options")
+            w.setReleasedWhenClosed_(False)
+            w.setLevel_(K.NSStatusWindowLevel)  # not behind the widget
+            w.setCollectionBehavior_(K.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                     | K.NSWindowCollectionBehaviorFullScreenAuxiliary)
+            v = w.contentView()
+            self.options = w
+
+            def R(x, top, wd, ht):
+                return K.NSMakeRect(x, H - top - ht, wd, ht)
+
+            def text(rect, value, size=13, color=None, weight=0.0):
+                t = K.NSTextField.labelWithString_(value)
+                t.setFrame_(rect)
+                t.setFont_(K.NSFont.systemFontOfSize_weight_(size, weight))
+                if color is not None:
+                    t.setTextColor_(color)
+                t.setLineBreakMode_(K.NSLineBreakByWordWrapping)
+                v.addSubview_(t)
+                return t
+
+            def section(top, title):
+                text(R(20, top, W - 40, 17), title, 13, weight=0.4)
+                b = K.NSBox.alloc().initWithFrame_(R(20, top + 20, W - 40, 1))
+                b.setBoxType_(K.NSBoxSeparator)
+                v.addSubview_(b)
+
+            def row_label(top, title):
+                t = text(R(20, top + 4, 150, 17), title)
+                t.setAlignment_(K.NSTextAlignmentRight)
+
+            def popup(top, action, tip):
+                pb = K.NSPopUpButton.alloc().initWithFrame_pullsDown_(R(178, top, W - 178 - 20, 26), False)
+                pb.setTarget_(self)
+                pb.setAction_(action)
+                pb.setToolTip_(tip)
+                v.addSubview_(pb)
+                return pb
+
+            def field(rect, action, placeholder, tip):
+                f = K.NSTextField.alloc().initWithFrame_(rect)
+                f.setPlaceholderString_(placeholder)
+                f.setTarget_(self)
+                f.setAction_(action)
+                f.cell().setSendsActionOnEndEditing_(True)
+                f.cell().setScrollable_(True)
+                f.setToolTip_(tip)
+                v.addSubview_(f)
+                return f
+
+            def checkbox(rect, title, action):
+                c = K.NSButton.checkboxWithTitle_target_action_(title, self, action)
+                c.setFrame_(rect)
+                v.addSubview_(c)
+                return c
+
+            hint = K.NSColor.secondaryLabelColor()
+            section(16, "Recording")
+            row_label(46, "Microphone")
+            self.micpick = popup(46, "onMic:", "Which microphone records; a close one transcribes much better "
+                                               "(a change applies from the next Record or Resume)")
+            row_label(78, "Send automatically")
+            self.autopick = popup(78, "onAuto:", "Send automatically (batches without speech are skipped)")
+            self.auto_steps = []
+            row_label(110, "On screen")
+            self.ringbox = checkbox(R(180, 110, W - 200, 20), "Ring around the mouse cursor", "onRing:")
+            self.ringbox.setToolTip_("A ring follows the mouse cursor (grey, red while recording), so that people "
+                                     "watching your screen see where you point")
+            self.notebox = checkbox(R(180, 134, W - 200, 20), "Note on the recorded screen", "onNote:")
+            self.notebox.setToolTip_("The “Ready …” / “● REC …” note on the recorded display; the frame stays")
+
+            section(170, "Transcription")
+            row_label(200, "Spoken languages")
+            self.langpick = popup(200, "onLanguages:", "The languages whisper may hear; anything else it detects "
+                                                       "is transcribed again in an allowed one")
+            self.lang_items = []
+            row_label(232, "Speech model")
+            self.modelpick = popup(232, "onModel:", "The whisper model that transcribes on this Mac")
+            self.model_items = []
+            self.model_info = text(R(180, 260, W - 200, 16), "", 11, hint)
+            row_label(284, "Words to expect")
+            self.words = field(R(180, 282, W - 200, 22), "onWords:", "e.g. Entropy Data, ODCS, Orchard",
+                               "Names and terms whisper should spell right: product names, colleagues, jargon")
+            text(R(180, 308, W - 200, 16), "Written the way they should be spelled.", 11, hint)
+
+            section(336, "Shortcuts")
+            self.sc_fields = {}
+            for k, (action, title) in enumerate((("record", "Record / pause"), ("send", "Send"),
+                                                  ("copy", "Send to clipboard"))):
+                left = 20 + k * 150
+                text(R(left, 366, 140, 16), title, 11, hint)
+                f = field(R(left, 384, 140, 22), "onShortcut:", "none", "e.g. ctrl+alt+r · empty: no shortcut")
+                f.setTag_(k)
+                self.sc_fields[action] = f
+            self.sc_info = text(R(20, 410, W - 40, 16), "ctrl, alt, cmd or shift with a key, e.g. ctrl+alt+r; "
+                                "empty = no shortcut", 11, hint)
+
+            section(434, "Video")
+            row_label(460, "Keep a batch's video")
+            self.videopick = popup(460, "onVideo:", "How long a batch keeps its video (without sound), so that "
+                                                    "the agent can take a closer look (`visual-mode frames`)")
+            self.video_items = []
+            self.options_key = None
+
+        def onOptions_(self, sender):
+            log("ui options")
+            self.showOptions()
+
+        @objc.python_method
+        def showOptions(self):
+            self.options_key = None
+            self.syncMic()
+            self.syncOptions()
+            if not self.options.isVisible():
+                f = self.panel.frame()  # next to the widget, on its screen
+                of = self.options.frame()
+                x = f.origin.x - of.size.width - 16
+                scr = self.panel.screen() or K.NSScreen.mainScreen()
+                if x < scr.visibleFrame().origin.x:
+                    x = f.origin.x + f.size.width + 16
+                top = f.origin.y + f.size.height
+                self.options.setFrameTopLeftPoint_(K.NSMakePoint(x, top))
+            K.NSApp.activateIgnoringOtherApps_(True)  # so that its text fields take typing
+            self.options.makeKeyAndOrderFront_(None)
+            self.options.makeFirstResponder_(None)  # no field focused until clicked
+
+        def onLanguages_(self, sender):
+            i = int(sender.indexOfSelectedItem())
+            if 0 <= i < len(self.lang_items):
+                set_config("languages", self.lang_items[i])
+                log("ui languages", value=self.lang_items[i])
+                self.options_key = None
+
+        def onModel_(self, sender):
+            i = int(sender.indexOfSelectedItem())
+            if not (0 <= i < len(self.model_items)):
+                return
+            file = self.model_items[i]
+            if file in installed_models() or "/" in file:
+                set_config("whisper_model", file)
+                log("ui speech model", model=file)
+            else:
+                download_model(file)  # picked once it is there
+                log("ui speech model download", model=file)
+            self.options_key = None
+
+        def onWords_(self, sender):
+            value = str(sender.stringValue()).strip()
+            if value != transcription_words():
+                set_config("words", value)
+                log("ui words to expect", words=value)
+
+        def onShortcut_(self, sender):
+            action = SHORTCUT_ACTIONS[int(sender.tag())]
+            raw = str(sender.stringValue()).strip().lower()
+            try:
+                parsed = parse_shortcut(raw) if raw and raw != "none" else None
+            except ValueError as e:
+                self.sc_info.setStringValue_(str(e))
+                self.sc_info.setTextColor_(K.NSColor.systemRedColor())
+                sender.setStringValue_(shortcut_setting(action))
+                return
+            value = parsed[2] if parsed else ""
+            if value != shortcut_setting(action):
+                set_config(f"shortcut_{action}", value)
+                log("ui shortcut", action=action, keys=value or "off")
+            sender.setStringValue_(value)
+            self.sc_info.setStringValue_("ctrl, alt, cmd or shift with a key, e.g. ctrl+alt+r; empty = no shortcut")
+            self.sc_info.setTextColor_(K.NSColor.secondaryLabelColor())
+            self.mic_checked = 0.0  # registers the shortcut at the next refresh
+
+        def onVideo_(self, sender):
+            i = int(sender.indexOfSelectedItem())
+            if 0 <= i < len(self.video_items):
+                set_config("video_hours", self.video_items[i])
+                log("ui video hours", hours=self.video_items[i])
+                self.options_key = None
+
+        @objc.python_method
+        def syncOptions(self):
+            """The options window's controls from the settings (they can change from the CLI too). Text fields are
+            left alone while being edited."""
+            langs = ",".join(languages()) or "auto"
+            model = Path(whisper_model()).name
+            installed = installed_models()
+            downloads = {f: (d["done"], d["total"], d["error"], d["running"]) for f, d in MODEL_DOWNLOADS.items()}
+            hours = video_hours()
+            key = (langs, model, tuple(installed), tuple(sorted(downloads.items())), hours)
+            if key != self.options_key:
+                self.options_key = key
+                langs_offered = [("en,de", "English and German"), ("en", "English"), ("de", "German"),
+                                 ("fr", "French"), ("es", "Spanish"), ("auto", "Any language (detected)")]
+                if langs not in [k for k, _ in langs_offered]:
+                    langs_offered.insert(0, (langs, f"Set to: {langs}"))
+                self.lang_items = [k for k, _ in langs_offered]
+                self.langpick.removeAllItems()
+                self.langpick.addItemsWithTitles_([t for _, t in langs_offered])
+                self.langpick.selectItemAtIndex_(self.lang_items.index(langs))
+                items = []
+                for file, name, size, good in WHISPER_MODELS:
+                    items.append((file, f"{name} · {good}" if file in installed else f"{name} · download {size}"))
+                items += [(f, f) for f in installed if f not in {m[0] for m in WHISPER_MODELS}]
+                if model not in [f for f, _ in items]:
+                    items.insert(0, (whisper_model(), model))
+                self.model_items = [f for f, _ in items]
+                self.modelpick.removeAllItems()
+                self.modelpick.addItemsWithTitles_([t for _, t in items])
+                self.modelpick.selectItemAtIndex_(self.model_items.index(model) if model in self.model_items else 0)
+                info = "Runs on this Mac with whisper.cpp."
+                for file, (done, total, error, running) in downloads.items():
+                    name = next((m[1] for m in WHISPER_MODELS if m[0] == file), file)
+                    if running:
+                        info = (f"Downloading {name}: {done / 1e6:.0f} of {total / 1e6:.0f} MB…" if total
+                                else f"Downloading {name}…")
+                    elif error:
+                        info = f"Downloading {name} failed: {error}"[:90]
+                self.model_info.setStringValue_(info)
+                offered = [(0, "Not kept"), (1, "1 hour"), (24, "24 hours"), (168, "7 days")]
+                if hours not in [h for h, _ in offered]:
+                    offered.insert(0, (hours, f"{hours:g} hours"))
+                self.video_items = [h for h, _ in offered]
+                self.videopick.removeAllItems()
+                self.videopick.addItemsWithTitles_([t for _, t in offered])
+                self.videopick.selectItemAtIndex_(self.video_items.index(hours))
+            if self.words.currentEditor() is None and str(self.words.stringValue()) != transcription_words():
+                self.words.setStringValue_(transcription_words())
+            for action, f in self.sc_fields.items():
+                if f.currentEditor() is None and str(f.stringValue()) != shortcut_setting(action):
+                    f.setStringValue_(shortcut_setting(action))
 
         # -- actions ---------------------------------------------------------------------------
         def onRec_(self, sender):
@@ -3085,7 +3390,7 @@ def run_app() -> None:
             self.micpick.selectItemAtIndex_(self.mic_items.index(picked) if picked in self.mic_items else 0)
 
         def onRing_(self, sender):
-            shown = not cursor_ring_shown()
+            shown = bool(sender.state()) if sender is self.ringbox else not cursor_ring_shown()
             set_config("cursor_ring", shown)
             log("ui cursor ring", shown=shown)
 
@@ -3106,9 +3411,7 @@ def run_app() -> None:
             if shown == self.ring_shown:
                 return
             self.ring_shown = shown
-            self.ringbtn.setImage_(logo_image(20, with_ring=shown))  # the cursor with or without its ring
-            self.ringbtn.setToolTip_("Hide the ring around the mouse cursor" if shown
-                                     else "Show a ring around the mouse cursor (grey, red while recording)")
+            self.ringbox.setState_(1 if shown else 0)
             if shown:
                 if self.ringwin is None:
                     self.ringwin = make_cursor_ring()
@@ -3147,7 +3450,7 @@ def run_app() -> None:
                     self.ringwin.orderOut_(None)
 
         def onNote_(self, sender):
-            shown = not overlay_note_shown()
+            shown = bool(sender.state()) if sender is self.notebox else not overlay_note_shown()
             set_config("overlay_note", shown)
             log("ui note", shown=shown)
 
@@ -3157,9 +3460,7 @@ def run_app() -> None:
             if shown == self.note_shown:
                 return
             self.note_shown = shown
-            self.notebtn.setImage_(symbol("eye" if shown else "eye.slash", 13))
-            self.notebtn.setToolTip_("Hide the note on the recorded screen (the frame stays)" if shown
-                                     else "Show the note on the recorded screen")
+            self.notebox.setState_(1 if shown else 0)
 
         @objc.python_method
         def askBranch(self) -> str | None:
@@ -3372,6 +3673,11 @@ def run_app() -> None:
             self.syncNote()
             self.syncRing()
             self.syncStatusItem()
+            if ctl.want_options:
+                ctl.want_options = False
+                self.showOptions()
+            if self.options.isVisible():
+                self.syncOptions()
             if self.n % 900 == 0:  # every 30 s; fetches at most once a minute, in the background
                 refresh_suggestions()
             if getattr(self, "edge_rec", None) != rec:
@@ -3647,7 +3953,7 @@ class HotKeys:
 
 
 # -- the agent skill: SKILL.md tells a coding agent how to work with visual-mode ---------------------
-SKILL_SOURCE = Path(os.path.realpath(__file__)).parent / "skill" / "SKILL.md"
+SKILL_SOURCE = Path(os.path.realpath(__file__)).parent / "skills" / "visual" / "SKILL.md"
 SKILL_HOMES = {  # where coding agents read personal skills from
     "claude": (Path.home() / ".claude" / "skills", "Claude Code", (".claude",)),
     "agents": (Path.home() / ".agents" / "skills", "Codex, Gemini CLI, opencode and others (~/.agents/skills)",
@@ -3655,24 +3961,54 @@ SKILL_HOMES = {  # where coding agents read personal skills from
 }
 SKILL_NAME = "visual"  # what the skill is called in a coding agent: /visual
 OLD_SKILL_NAMES = ("makethisbigger", "screenfeed")  # the skill's earlier names (until November 2026)
+# Claude Code gets the skill from the visual-mode plugin (this repository is its marketplace), with a monitor that
+# follows `visual-mode watch --follow`. A personal copy in ~/.claude/skills would take the bare /visual from it.
+PLUGIN_ID = "visual-mode@visual-mode"
+PLUGIN_MARKETPLACE = "simonharrer/visual-mode"
+
+
+def claude_plugin() -> dict | None:
+    """The visual-mode plugin as Claude Code installed it for the user (user scope, not disabled):
+    {"path": its SKILL.md, "version": …}, or None. Read from Claude Code's files, without starting it."""
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    try:
+        entries = json.loads((base / "plugins" / "installed_plugins.json").read_text()).get("plugins", {})
+        entry = next((e for e in entries.get(PLUGIN_ID, []) if e.get("scope") == "user"), None)
+        if not entry:
+            return None
+        settings = base / "settings.json"
+        enabled = json.loads(settings.read_text()).get("enabledPlugins", {}) if settings.exists() else {}
+        if enabled.get(PLUGIN_ID) is False:
+            return None
+        return {"path": Path(entry["installPath"]) / "skills" / SKILL_NAME / "SKILL.md",
+                "version": entry.get("version")}
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return None
 
 
 def skill_status() -> list[dict]:
     """For every place a coding agent reads skills from: is the skill there, and is it this version?
     state: "current", "outdated" (differs from this version: older, or edited, or a skill of an earlier name
-    is still next to it), "old name" (only a skill of an earlier name is there) or "missing".
+    is still next to it, or a personal copy is next to the Claude Code plugin), "old name" (only a skill of an
+    earlier name is there) or "missing". plugin: Claude Code reads it from the visual-mode plugin.
     agent_found: one of the agents reading that place is set up."""
     want = SKILL_SOURCE.read_bytes() if SKILL_SOURCE.exists() else None
+    plugin = claude_plugin()
     out = []
     for key, (home, agents, marks) in SKILL_HOMES.items():
         path = home / SKILL_NAME / "SKILL.md"
         olds = [home / n for n in OLD_SKILL_NAMES if (home / n / "SKILL.md").exists()]
-        if path.exists():
+        via_plugin = key == "claude" and plugin is not None
+        if via_plugin:  # a personal copy next to the plugin would take /visual from it
+            same = want is not None and plugin["path"].exists() and plugin["path"].read_bytes() == want
+            state = "current" if same and not path.exists() and not olds else "outdated"
+            path = plugin["path"]
+        elif path.exists():
             state = "current" if want is not None and path.read_bytes() == want and not olds else "outdated"
         else:
             state = "old name" if olds else "missing"
-        out.append({"target": key, "agents": agents, "path": str(path), "state": state,
-                    "old": str(olds[0]) if olds else None,
+        out.append({"target": key, "agents": agents + (" (plugin)" if via_plugin else ""), "path": str(path),
+                    "state": state, "plugin": via_plugin, "old": str(olds[0]) if olds else None,
                     "agent_found": any((Path.home() / m).is_dir() for m in marks)})
     return out
 
@@ -3687,27 +4023,73 @@ def skill_problem() -> str | None:
     return None
 
 
+def run_claude(*args: str) -> str:
+    """Run `claude <args>` (Claude Code's command line) and say in one line how it went."""
+    line = "claude " + " ".join(args)
+    claude = shutil.which("claude")
+    if not claude:
+        return f"not run, the claude command was not found: {line}"
+    try:
+        r = subprocess.run([claude, *args], capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"{line}: failed ({e})"
+    last = (r.stdout.strip() or r.stderr.strip()).splitlines()[-1:] or [""]
+    return f"{line}: {'done' if r.returncode == 0 else 'failed'} {last[0]}".rstrip()
+
+
 def skill_install(target: str | None = None) -> list[str]:
     """Install or update the skill and return what was done. Without a target: wherever it (or a skill of an
-    earlier name) is installed, and for every agent found on this machine. A target is "claude", "agents"
-    or a skills folder. A copy that differs is kept in the data folder before it is replaced."""
+    earlier name) is installed, and for every agent found on this machine. A target is "plugin" (Claude Code gets
+    the skill from the visual-mode plugin: adds this repository as a marketplace and installs the plugin),
+    "claude", "agents" or a skills folder. When Claude Code has the plugin, its skill is updated through Claude
+    Code, and a personal copy in ~/.claude/skills is removed: it would take /visual from the plugin. A copy that
+    differs is kept in the data folder before it is replaced or removed."""
     if not SKILL_SOURCE.exists():
         raise RuntimeError(f"{SKILL_SOURCE} is missing")
+    done: list[str] = []
+    if target == "plugin":
+        if claude_plugin() is None:
+            done.append(run_claude("plugin", "marketplace", "add", PLUGIN_MARKETPLACE))
+            done.append(run_claude("plugin", "install", PLUGIN_ID))
+        target = "claude"
+    plugin = claude_plugin()
     if target in SKILL_HOMES:
         homes = [SKILL_HOMES[target][0]]
     elif target:
         homes = [Path(target).expanduser()]
     else:
         homes = [SKILL_HOMES[s["target"]][0] for s in skill_status() if s["state"] != "missing" or s["agent_found"]]
-    keep, done = HOME / "skill-previous", []
+    keep = HOME / "skill-previous"
+    want = SKILL_SOURCE.read_bytes()
 
     def set_aside(path: Path, name: str) -> None:
         keep.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, keep / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.md")
 
+    def remove(folder: Path, what: str) -> None:
+        if [p.name for p in folder.iterdir() if p.name != ".DS_Store"] == ["SKILL.md"]:
+            set_aside(folder / "SKILL.md", f"{folder.parent.parent.name.lstrip('.')}-{folder.name}")
+            shutil.rmtree(folder)
+            done.append(f"removed {what}: {folder} (kept in {keep})")
+        else:
+            done.append(f"left alone, it holds more than SKILL.md: {folder} (remove it yourself)")
+
     for home in homes:
         dest = home / SKILL_NAME / "SKILL.md"
-        if dest.exists() and dest.read_bytes() == SKILL_SOURCE.read_bytes():
+        if plugin is not None and home == SKILL_HOMES["claude"][0]:
+            # Claude Code reads the skill from the plugin: update it there, and keep no second copy next to it
+            if plugin["path"].exists() and plugin["path"].read_bytes() == want:
+                done.append(f"already current: the Claude Code plugin ({plugin['path']})")
+            else:
+                done.append(run_claude("plugin", "marketplace", "update", PLUGIN_ID.split("@")[1]))
+                done.append(run_claude("plugin", "update", PLUGIN_ID))
+                now_ = claude_plugin()
+                if not (now_ and now_["path"].exists() and now_["path"].read_bytes() == want):
+                    done.append(f"the plugin has the skill as on GitHub, which differs from {SKILL_SOURCE} "
+                                "(a newer, unpublished visual-mode?)")
+            if dest.exists():
+                remove(dest.parent, "the personal copy next to the plugin")
+        elif dest.exists() and dest.read_bytes() == want:
             done.append(f"already current: {dest}")
         else:
             if dest.exists():
@@ -3716,14 +4098,8 @@ def skill_install(target: str | None = None) -> list[str]:
             shutil.copyfile(SKILL_SOURCE, dest)
             done.append(f"installed: {dest}")
         for old in (home / n for n in OLD_SKILL_NAMES):  # a skill of an earlier name would be a second, older copy
-            if not (old / "SKILL.md").exists():
-                continue
-            if [p.name for p in old.iterdir() if p.name != ".DS_Store"] == ["SKILL.md"]:
-                set_aside(old / "SKILL.md", f"{home.parent.name.lstrip('.')}-{old.name}")
-                shutil.rmtree(old)
-                done.append(f"removed the old skill: {old} (kept in {keep})")
-            else:
-                done.append(f"left alone, it holds more than SKILL.md: {old} (remove it yourself)")
+            if (old / "SKILL.md").exists():
+                remove(old, "the old skill")
     return done
 
 
@@ -3738,7 +4114,7 @@ def cmd_skill(argv: list[str]) -> None:
             print(line)
         return
     if sub != "status":
-        sys.exit("usage: visual-mode skill [status | install [claude | agents | <skills folder>] | show]")
+        sys.exit("usage: visual-mode skill [status | install [plugin | claude | agents | <skills folder>] | show]")
     for s in skill_status():
         note = "" if s["state"] != "missing" or s["agent_found"] else " (no such agent found here)"
         print(f"{s['state']:9}  {s['agents']}: {s['path'].replace(str(Path.home()), '~', 1)}{note}")
@@ -3800,9 +4176,11 @@ def watch_idle() -> bool:
             and not st.get("sending") and not st.get("processing"))
 
 
-def cmd_watch(once: bool = False) -> None:
+def cmd_watch(once: bool = False, follow: bool = False) -> None:
     """One stdout line per ready batch or error. Remembers what it already printed. once: end after the
-    next batch or error line (for agents that can only wait for a command to finish)."""
+    next batch or error line (for agents that can only wait for a command to finish). follow: never end on its
+    own, not when the app stops and not when idle (for the Claude Code plugin's monitor, which runs once per
+    session: the next /visual starts the app again, and the same watch goes on)."""
     cursor = HOME / "watch.cursor"
     HOME.mkdir(parents=True, exist_ok=True)
     READY.touch()
@@ -3838,12 +4216,14 @@ def cmd_watch(once: bool = False) -> None:
             last_check = time.time()
             ok = running()
             if alive and not ok:
-                print("VISUAL-MODE app stopped running (watch exits)", flush=True)
-                return
+                if not follow:
+                    print("VISUAL-MODE app stopped running (watch exits)", flush=True)
+                    return
+                print("VISUAL-MODE app stopped running (the watch goes on: /visual starts it again)", flush=True)
             alive = ok
             # Nothing can arrive while no screen is picked and nothing is recorded, unsent or in the works: after a
             # while the watch ends instead of being re-armed for hours. Picking a screen is when to re-arm it.
-            if ok and watch_idle():
+            if ok and not follow and watch_idle():
                 idle_since = idle_since or time.time()
                 if time.time() - idle_since > WATCH_IDLE_EXIT:
                     print(f"VISUAL-MODE idle: no screen selected and nothing unsent for {WATCH_IDLE_EXIT // 60} min "
@@ -3924,7 +4304,7 @@ def cmd_frames(argv: list[str]) -> None:
     v = json.loads(vj.read_text())
     if not v.get("kept"):
         sys.exit(f"the video of batch {no} was deleted when its time was up (VISUAL_MODE_VIDEO_HOURS, "
-                 f"{VIDEO_HOURS:g} h); its frames and timeline.md are still there")
+                 f"{video_hours():g} h); its frames and timeline.md are still there")
     job = json.loads((d / "job.json").read_text())
     b = json.loads((d / "batch.json").read_text()) if (d / "batch.json").exists() else {}
     t0, t1, samples, speech = job["t0"], job["t1"], job.get("samples") or [], b.get("speech") or []
@@ -4094,7 +4474,7 @@ def main(argv: list[str]) -> None:
         if cmd == "launch":
             return cmd_launch()
         if cmd == "watch":
-            return cmd_watch(once="--once" in argv)
+            return cmd_watch(once="--once" in argv, follow="--follow" in argv)
         if cmd == "skill":
             return cmd_skill(argv)
         if cmd == "frames":
@@ -4209,6 +4589,32 @@ def main(argv: list[str]) -> None:
         elif cmd == "screen":
             which = " ".join(argv[2:])
             r = api("POST", "/screen?which=" + urllib.parse.quote(which))
+        elif cmd == "options":
+            r = api("POST", "/options")
+        elif cmd == "model":
+            arg = argv[2] if len(argv) > 2 else ""
+            files = {m[0]: m for m in WHISPER_MODELS}
+            hit = next((f for f in list(files) + installed_models() if arg and arg.lower() in f.lower()), None)
+            if arg and not hit:
+                sys.exit("usage: visual-mode model [<part of a model name>]; models: "
+                         + ", ".join(f.removeprefix("ggml-").removesuffix(".bin") for f in files))
+            if hit and hit not in installed_models():
+                sys.exit(f"{hit} is not downloaded yet: pick it in the options window (visual-mode options), "
+                         f"which downloads it ({files[hit][2]})")
+            if hit:
+                set_config("whisper_model", hit)
+            using = Path(whisper_model()).name
+            for f in dict.fromkeys(list(files) + installed_models()):
+                m = files.get(f)
+                print(("* " if f == using else "  ") + f + (f"  {m[1]}, {m[3]}" if m else "")
+                      + ("" if f in installed_models() else f"  (not downloaded, {m[2]})"))
+            return
+        elif cmd == "words":
+            if len(argv) > 2:
+                value = " ".join(argv[2:]).strip()
+                set_config("words", "" if value in ("off", "none") else value)
+            print(transcription_words() or "no words to expect (visual-mode words \"Entropy Data, ODCS\")")
+            return
         elif cmd == "status":
             r = api("GET", "/status")
         elif cmd == "quit":

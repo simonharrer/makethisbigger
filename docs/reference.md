@@ -13,17 +13,31 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | **Discard** | Throw away what was recorded but not sent yet; it never reaches the agent |
 | Display picker | Which display is recorded, or "No screen" to disable recording; remembered across restarts |
 | Deliver picker | Where the agent puts each batch's changes: a new pull request per batch from main, commits on main, one branch / pull request (asks for its name or #number), or no branch instructions (the batch says nothing about branches, commits or pull requests) |
-| Auto-send picker | Off, every 30 s, 1, 2 or 5 min (batches without speech are skipped) |
-| Microphone picker | Which microphone records: the system's input, one you pick, or none. A close microphone transcribes much better than a display's built-in one; a change applies from the next Record or Resume |
+| Gear button | Opens the options window (below) |
 | ✨ line | The latest status message from the agent, with how long ago it came ("1 min ago") |
 | Sent to your agent | The last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
-| Cursor button | Shows the mark with or without its ring. With it, a ring follows the mouse cursor on screen, grey while not recording and red while recording, so that people watching your screen see where you point |
-| Eye button | Show or hide the note on the recorded screen ("Ready …", "● REC …"); the coloured frame stays |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
 | Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the build (click it to open that commit on GitHub) and visual-mode.com |
 | Power button | Quit (asks for a second click if there is unsent content) |
-| Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, records or pauses, sends, and quits |
+| Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, opens the options, records or pauses, sends, and quits |
+
+## The options window
+
+The gear in the widget, **Options…** in the menu-bar menu, or `visual-mode options` open it. Everything in it
+applies at once and is remembered in `~/.visual-mode/config.json`.
+
+| Option | What it does |
+|---|---|
+| Microphone | The system's input, one you pick, or none. A close microphone transcribes much better than a display's built-in one; a change applies from the next Record or Resume (`visual-mode audio`) |
+| Send automatically | Off, every 30 s, 1, 2 or 5 min; batches without speech are skipped (`visual-mode auto`) |
+| Ring around the mouse cursor | A ring follows the mouse cursor on screen, grey while not recording and red while recording, so that people watching your screen see where you point (`visual-mode ring`) |
+| Note on the recorded screen | The "Ready …" / "● REC …" note; the coloured frame stays (`visual-mode note`) |
+| Spoken languages | English and German (default), one of them, French, Spanish, or any language; anything else whisper detects is transcribed again in an allowed one (`visual-mode languages`) |
+| Speech model | The whisper model: Large v3 turbo (1.6 GB, best, installed by default), its compressed version (574 MB), Small (488 MB) or Base (148 MB, fastest). Picking one that is not there downloads it from Hugging Face, with the progress below the picker (`visual-mode model`) |
+| Words to expect | Names and terms whisper should spell right (product names, colleagues, jargon), given to whisper as its prompt (`visual-mode words`) |
+| Shortcuts | System-wide keys for record/pause, send and send to clipboard (`visual-mode shortcut`) |
+| Keep a batch's video | Not at all, 1 hour, 24 hours (default) or 7 days, for `visual-mode frames` |
 
 While the app runs, the selected display shows a grey frame with a **Ready** badge, so you always
 know which screen Rec will record. While recording, it turns into a pulsing red frame with a
@@ -44,6 +58,9 @@ visual-mode frames <n> --at <0:12 | "words said"> | --from 0:10 --to 0:14  [--co
                                 A closer look)
 visual-mode retry <n>               process a failed batch again from the raw video it kept
 visual-mode languages [en,de|auto]  show or set the spoken languages (default en,de)
+visual-mode model [name]            show or pick the speech model (others are downloaded in the options window)
+visual-mode words [text|off]        names and terms to expect: whisper spells them right
+visual-mode options                 open the options window
 visual-mode audio [<name>|default|none]  show or pick the microphone (part of a name is enough)
 visual-mode deliver [pr|main|branch <name or #PR>|none]  where the agent puts each batch: a new PR per batch from
                                 main (default), commits on main, one branch / pull request, or none (no
@@ -60,10 +77,11 @@ visual-mode shortcut [record|send|copy <keys|off>]  system-wide shortcuts for re
 visual-mode workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
 visual-mode say "<text>"            show a message in the widget (used by the agent)
 visual-mode status                  JSON state, including unsent time and history
-visual-mode watch [--once]          one line per ready batch, for the agent to follow; --once ends after the
-                                next batch (for agents that cannot follow a running command)
+visual-mode watch [--once | --follow]  one line per ready batch, for the agent to follow; --once ends after
+                                the next batch (for agents that cannot follow a running command); --follow
+                                never ends on its own (the Claude Code plugin's monitor)
 visual-mode skill                   is the agent skill installed and current? (exit status 0 = yes)
-visual-mode skill install [claude|agents|<folder>]  install or update the skill
+visual-mode skill install [plugin|claude|agents|<folder>]  install or update the skill (plugin: the Claude Code plugin)
 visual-mode skill show              print the skill, for an agent without skill support
 visual-mode quit                    unsent content is sent as a recovered batch on next start
 ```
@@ -88,21 +106,40 @@ within a few seconds, need no extra permission, and keys are read by their posit
 
 ## The skill
 
-Install the skill, called `visual`, and type `/visual` in your agent, in the project you want to improve.
-Saying "start visual mode" works too:
+The skill is called `visual`: type `/visual` in your agent, in the project you want to improve. Saying "start
+visual mode" works too.
+
+**Claude Code** gets it from the visual-mode plugin. This repository is its marketplace, and the installer
+installs it when it finds the `claude` command. By hand:
 
 ```sh
-visual-mode skill install   # Claude Code: ~/.claude/skills · Codex, Gemini CLI, opencode, …: ~/.agents/skills
+claude plugin install visual-mode --marketplace simonharrer/visual-mode
+```
+
+or in a session: `/plugin marketplace add simonharrer/visual-mode`, then `/plugin install visual-mode@visual-mode`
+(or simply `visual-mode skill install plugin`). The plugin brings
+the skill (`/visual`, also `/visual-mode:visual`) and a monitor: when the skill runs, the monitor starts
+`visual-mode watch --follow`, and every batch reaches Claude as a notification, for the rest of the session. A
+session that was already open needs `/reload-plugins`. Updates: `visual-mode skill install`, or
+`claude plugin update visual-mode@visual-mode`. The plugin needs the `visual-mode` command from the installer:
+it does not bring the recorder, ffmpeg or the speech model itself. Monitors don't start in `claude -p`.
+
+**Codex, Gemini CLI, opencode and others** read the skill from `~/.agents/skills`; without the plugin, Claude Code
+reads it from `~/.claude/skills`:
+
+```sh
+visual-mode skill install   # the plugin (through Claude Code) and ~/.agents/skills, or ~/.claude/skills
 visual-mode skill           # check: is it installed, and is it this version?
 ```
 
 `skill install` updates every copy it finds, replaces a skill of an earlier name (`makethisbigger`, `screenfeed`), and installs for
-the agents it finds on your machine; name a target (`claude`, `agents` or a skills folder) to choose. When a copy
-is missing or outdated, the widget shows a banner with an Update button, and `visual-mode watch` says so.
-An agent without skill support can read `visual-mode skill show` and follow it.
+the agents it finds on your machine; name a target (`plugin`, `claude`, `agents` or a skills folder) to choose.
+With the plugin installed, a personal copy in `~/.claude/skills` is removed, because it would take `/visual` from
+the plugin. When a copy is missing or outdated, the widget shows a banner with an Update button, and
+`visual-mode watch` says so. An agent without skill support can read `visual-mode skill show` and follow it.
 
-The agent launches the widget, follows `visual-mode watch`, reads each `timeline.md` and its images,
-makes the changes, and reports back in the widget with `visual-mode say`.
+Without the plugin, the agent launches the widget, follows `visual-mode watch` itself, reads each `timeline.md`
+and its images, makes the changes, and reports back in the widget with `visual-mode say`.
 
 ## What the screen did
 
@@ -155,10 +192,10 @@ and drop the text when files are pasted. macOS only for now.
 |---|---|
 | `VISUAL_MODE_LANG` | one fixed language, e.g. `de` (overrides `VISUAL_MODE_LANGUAGES`) |
 | `VISUAL_MODE_AUDIO` | system default input; a device name or `none`. `visual-mode audio <name>` picks one for good and wins over this |
-| `VISUAL_MODE_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin` |
+| `VISUAL_MODE_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin`; the speech model picked in the options window wins over it while its file exists |
 | `VISUAL_MODE_FPS` | `5` |
 | `VISUAL_MODE_MAX_MOMENTS` | `24` frames per batch |
-| `VISUAL_MODE_VIDEO_HOURS` | `24`: how long a batch keeps its video (without sound) for `visual-mode frames`; `0` = not at all |
+| `VISUAL_MODE_VIDEO_HOURS` | `24`: how long a batch keeps its video (without sound) for `visual-mode frames`; `0` = not at all. The options window wins over it |
 | `VISUAL_MODE_KEEP_VIDEO` | unset; `1` keeps the video of each batch with sound, for good |
 | `VISUAL_MODE_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `visual-mode languages en,de` (or `auto`) |
 | `VISUAL_MODE_HOME` | `~/.visual-mode` |

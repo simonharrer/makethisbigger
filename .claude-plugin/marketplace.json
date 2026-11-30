@@ -1,0 +1,16 @@
+{
+  "name": "visual-mode",
+  "owner": {
+    "name": "Simon Harrer",
+    "url": "https://github.com/simonharrer"
+  },
+  "description": "visual-mode: talk and point at your screen, and your coding agent changes the code",
+  "plugins": [
+    {
+      "name": "visual-mode",
+      "source": "./",
+      "description": "Visual mode for Claude Code: talk and point at your screen, and Claude changes the code (macOS)",
+      "category": "productivity"
+    }
+  ]
+}
