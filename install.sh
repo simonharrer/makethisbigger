@@ -91,7 +91,7 @@ visual-mode is installed.
 
   1. Open your coding agent in the project you want to improve and type: /visual
      (a Claude Code session that was already open needs /reload-plugins first)
-  2. Press Record, talk and point, press Send.
+  2. Press Record, talk and point, press Implement.
 
 The first recording asks for Screen Recording and Microphone permission for the app your agent runs in
 (System Settings, Privacy & Security). More: https://visual-mode.com
