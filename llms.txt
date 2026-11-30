@@ -1,6 +1,6 @@
 # /visual
 
-> /visual is visual mode for Claude Code: a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your screen, your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code.
+> /visual is visual mode for Claude Code: a free, open-source tool for macOS that lets you give feedback to a coding agent by talking and pointing. It records your whole screen (any app, not just a browser tab), your microphone and your mouse cursor and turns them into batches: a Markdown timeline of what you said, with a screenshot of where the cursor was for every sentence. Claude Code reads each batch and changes the code.
 
 - Website: https://visual-mode.com/
 - Source code: https://github.com/simonharrer/visual-mode (MIT licence)
@@ -25,6 +25,10 @@
 ### How is it different from typing a prompt, voice mode or pasting a screenshot?
 
 A typed prompt has to describe the place in words, and voice mode only saves the typing: you still describe the place. A screenshot shows a whole screen without saying which part you mean. /visual pairs every spoken sentence with the spot where the cursor rested or clicked at that moment, marked with a red ring, so words like “this” and “here” are clear. You keep talking and pointing instead of writing.
+
+### Does it only work in the browser?
+
+No. /visual records the whole display, not a browser tab, so it works with anything on it: an application you are coding for the browser, an architecture diagram, an article you are drafting in Word, a slideshow you are building in Keynote. Point at it and say what should change. The batch notes which app was in front at each moment, and you can switch between windows within one batch. The agent changes what lies behind it in the folder it runs in: the app's code, the diagram's source, the article and the slideshow. So start it there.
 
 ### Which coding agents does it work with?
 
