@@ -1,7 +1,7 @@
 # /visual: visual mode for Claude Code
 
 Show Claude what you mean. Type `/visual`, press **Record** in the small floating widget, talk while pointing at
-your screen with the mouse, and press **Send**. Claude gets what you said and, for every sentence, a frame of where
+your screen with the mouse, and press **Implement**. Claude gets what you said and, for every sentence, a frame of where
 the mouse cursor pointed, and changes the code of the app you were showing. Free and open source (MIT), for macOS.
 Website: https://visual-mode.com · source: https://github.com/simonharrer/visual-mode
 
@@ -12,6 +12,9 @@ In Claude Code, once the tool below is installed:
 ```
 /plugin install visual-mode --marketplace simonharrer/visual-mode
 ```
+
+The `/` menu lists the skill as `/visual-mode:visual`, as Claude Code does for every plugin skill; typing `/visual`
+works all the same.
 
 ## What this plugin contains
 

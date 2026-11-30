@@ -11,7 +11,7 @@
 """visual-mode: record screen + voice + mouse cursor, cut it into batches, hand them to your coding agent.
 https://visual-mode.com
 
-A floating widget (Rec / Send / Auto) sits on the screen being recorded. Every batch becomes a
+A floating widget (Record / Implement / Discard) sits on the screen being recorded. Every batch becomes a
 folder with timeline.md: what you said (whisper), where the cursor pointed while you said it
 (full frame with a red ring + zoomed crop), clicks, and the end state.
 
@@ -24,7 +24,7 @@ Commands:
   visual-mode screens          list displays (* = selected)
   visual-mode screen <n|name>  record that display (switches immediately when recording)
   visual-mode screen none      no screen: recording disabled (pauses a running recording)
-  visual-mode send             cut the current batch and send it
+  visual-mode send             cut the current batch and send it to the agent (the Implement button)
   visual-mode send --clipboard  send it, and once processed put it on the clipboard instead of handing it to the
                            agent: one image with the numbered frames and the timeline as text, to paste into a
                            chat (claude.ai, ChatGPT, Cursor, …)
@@ -127,7 +127,24 @@ WINDOWS = sys.platform == "win32"  # experimental: see run_app_tk and WindowsPla
 FFMPEG = shutil.which("ffmpeg") or ("ffmpeg" if WINDOWS else "/opt/homebrew/bin/ffmpeg")
 
 
+def version() -> str:
+    """visual-mode's version: the one of its plugin, which sits next to the script in the repository and the
+    installed copy (see CLAUDE.md: raised with every release). Empty when the file is not there."""
+    try:
+        meta = Path(os.path.realpath(__file__)).parent / "plugins" / "visual-mode" / ".claude-plugin" / "plugin.json"
+        return str(json.loads(meta.read_text()).get("version") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def build_info() -> str:
+    """What runs, as the widget shows it: the version when there is one, else when it was built."""
+    if not VERSION:
+        return BUILD_DETAIL
+    return f"v{VERSION}{'+' if BUILD_DETAIL.endswith('+') else ''}"  # + = uncommitted changes to the script
+
+
+def build_detail() -> str:
     """When the running code was built: script mtime, plus git commit (+ if uncommitted changes)."""
     src = Path(os.path.realpath(__file__))
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(src.stat().st_mtime))
@@ -161,6 +178,8 @@ def build_url() -> str:
     return fallback
 
 
+VERSION = version()
+BUILD_DETAIL = build_detail()
 BUILD = build_info()
 BUILD_URL = build_url()
 FFPROBE = shutil.which("ffprobe") or ("ffprobe" if WINDOWS else "/opt/homebrew/bin/ffprobe")
@@ -1204,7 +1223,7 @@ class Controller:
             "claude_msg": self.claude_msg,
             "claude_msg_ago": fmt_ago(self.claude_msg_at) if self.claude_msg_at else None,
             "last_batch": self.last_batch,
-            "build": BUILD,
+            "build": BUILD_DETAIL, "version": VERSION,
             "log": str(LOG),
             "ui_tick_age": round(now() - self.ui_tick_at, 1) if self.ui_tick_at else None,
             "widget_frame": [round(v) for v in self.widget_frame],  # x, y (bottom-left), width, height in points
@@ -2282,7 +2301,7 @@ def run_app_tk(plat) -> None:
     row = tk.Frame(root, bg=bg)
     row.pack(fill="x", pady=(6, 8))
     rec = tk.Button(row, text="Record", width=11, command=lambda: act(ctl.toggle))
-    send = tk.Button(row, text="Send", width=11, command=lambda: act(ctl.send, manual=True))
+    send = tk.Button(row, text="Implement", width=11, command=lambda: act(ctl.send, manual=True))
     drop = tk.Button(row, text="Discard", width=11, command=lambda: act(ctl.discard))
     for b in (rec, send, drop):
         b.pack(side="left", padx=(0, 6))
@@ -2436,7 +2455,7 @@ def run_app_tk(plat) -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: root.after(0, shutdown))
     print(f"visual-mode running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
-    log("app started", pid=os.getpid(), build=BUILD, screen=ctl.screen and ctl.screen["label"],
+    log("app started", pid=os.getpid(), version=VERSION, build=BUILD_DETAIL, screen=ctl.screen and ctl.screen["label"],
         audio=default_audio_device())
     tick()
     root.mainloop()
@@ -2774,6 +2793,7 @@ def run_app() -> None:
                    300: "Every 5 min"}
 
     COMPACT_HEIGHT = 88
+    HISTORY_ROWS_HEIGHT = 4 * 17 - 4  # the four rows of what was sent, folded away unless opened
 
     class VisualModeUI(K.NSObject):
         def build(self):
@@ -2870,7 +2890,7 @@ def run_app() -> None:
             secondary = K.NSColor.secondaryLabelColor()
             tertiary = K.NSColor.tertiaryLabelColor()
 
-            # header: timer + state, then Record / Send / discard as real buttons
+            # header: timer + state, then Record / Implement / discard as real buttons
             self.timer = label(R(12, 10, 86, 32), 26, tertiary, weight=-0.2, mono=True)
             self.sub = label(R(100, 26, W - 112 - 22, 16), 12, secondary)
             # compact: only the timer and the three buttons
@@ -2901,7 +2921,8 @@ def run_app() -> None:
                 return b
 
             self.rec = capsule(R(10, 48, 104, 30), "onRec:", "Start recording")
-            self.send = capsule(R(120, 48, 100, 30), "onSend:", "Send what was recorded to your coding agent")
+            self.send = capsule(R(120, 48, 100, 30), "onSend:",
+                                "Hand what was recorded to your coding agent, which implements it")
             self.drop = capsule(R(226, 48, W - 10 - 226, 30), "onDiscard:",
                                 "Throw away what was recorded but not sent yet (it never reaches the agent)")
 
@@ -2969,8 +2990,16 @@ def run_app() -> None:
             self.permissions_checked = 0.0
 
             separator(200)
-            hdr = label(R(12, 208, 200, 13), 10, tertiary, weight=0.3)
-            hdr.setStringValue_("SENT TO YOUR AGENT")
+            # what was sent to the agent: folded away unless opened with this header
+            self.histbtn = VisualModeButton.alloc().initWithFrame_(R(8, 206, 240, 17))
+            self.histbtn.setBordered_(False)
+            self.histbtn.setImagePosition_(K.NSImageLeading)
+            self.histbtn.setImageHugsTitle_(True)
+            self.histbtn.setAlignment_(K.NSTextAlignmentLeft)
+            self.histbtn.setContentTintColor_(tertiary)
+            self.histbtn.setTarget_(self)
+            self.histbtn.setAction_("onHistory:")
+            v.addSubview_(self.histbtn)
             self.hist_icons, self.hist = [], []
             for i in range(4):
                 top = 225 + 17 * i
@@ -2988,6 +3017,7 @@ def run_app() -> None:
             self.build_lbl.setAction_("onBuild:")
             v.addSubview_(self.build_lbl)
             site = VisualModeButton.alloc().initWithFrame_(R(W - 12 - 20 - 8 - 100, H - 24, 100, 16))
+            self.site = site
             site.setBordered_(False)
             site.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_("visual-mode.com", {
                 K.NSFontAttributeName: K.NSFont.systemFontOfSize_(10), K.NSForegroundColorAttributeName: secondary,
@@ -2997,11 +3027,14 @@ def run_app() -> None:
             site.setAction_("onWebsite:")
             site.setToolTip_("Open visual-mode.com")
             v.addSubview_(site)
-            self.build_lbl.setToolTip_("When the running version was built (file time · git commit,"
-                                       " + = uncommitted changes). Click to open it on GitHub.")
+            self.build_lbl.setToolTip_(f"visual-mode {VERSION + ' · ' if VERSION else ''}{BUILD_DETAIL}"
+                                       " (file time · git commit, + = uncommitted changes)."
+                                       " Click to open it on GitHub.")
             self.quit = icon_button(R(W - 12 - 20, H - 25, 20, 18), "power", 12, tertiary, "onQuit:",
                                     "Quit visual-mode")
             self.quit_armed = 0.0
+            self.footer = [(b, b.frame()) for b in (self.build_lbl, self.site, self.quit)]
+            self.layout_key = None
 
             # menu-bar icon: the mark, grey and red while recording; its menu shows or hides the widget
             self.statusitem = K.NSStatusBar.systemStatusBar().statusItemWithLength_(K.NSVariableStatusItemLength)
@@ -3019,7 +3052,7 @@ def run_app() -> None:
             menu_item("Options…", "onOptions:")
             menu.addItem_(K.NSMenuItem.separatorItem())
             self.mi_rec = menu_item("Record", "onMenuRec:")
-            self.mi_send = menu_item("Send", "onMenuSend:")
+            self.mi_send = menu_item("Implement", "onMenuSend:")
             menu.addItem_(K.NSMenuItem.separatorItem())
             menu_item("visual-mode.com", "onWebsite:")
             menu_item("Quit visual-mode", "onMenuQuit:")
@@ -3131,7 +3164,7 @@ def run_app() -> None:
 
             section(336, "Shortcuts")
             self.sc_fields = {}
-            for k, (action, title) in enumerate((("record", "Record / pause"), ("send", "Send"),
+            for k, (action, title) in enumerate((("record", "Record / pause"), ("send", "Implement"),
                                                   ("copy", "Send to clipboard"))):
                 left = 20 + k * 150
                 text(R(left, 366, 140, 16), title, 11, hint)
@@ -3326,15 +3359,36 @@ def run_app() -> None:
             set_config("compact", compact)
             log("ui compact", compact=compact)
 
+        def onHistory_(self, sender):
+            shown = not bool(config_value("history", False))
+            set_config("history", shown)
+            log("ui history", shown=shown)
+
         @objc.python_method
         def syncCompact(self):
             """Compact shows the top of the widget only: timer, name and the three buttons. The window shrinks
-            from the bottom, so the buttons stay where they are on screen."""
+            from the bottom, so the buttons stay where they are on screen. The history of what was sent is
+            folded away unless opened: then its rows are hidden and the footer moves up."""
             compact = bool(config_value("compact", False))
-            if compact == self.compact:
+            shown = bool(config_value("history", False))
+            if (compact, shown) == self.layout_key:
                 return
+            self.layout_key = (compact, shown)
             self.compact = compact
-            W, H, hc = self.W, self.H, (COMPACT_HEIGHT if compact else self.H)
+            fold = 0 if shown else HISTORY_ROWS_HEIGHT
+            for ic, lab in zip(self.hist_icons, self.hist):
+                ic.setHidden_(not shown)
+                lab.setHidden_(not shown)
+            for b, fr in self.footer:
+                b.setFrameOrigin_(K.NSMakePoint(fr.origin.x, fr.origin.y + fold))
+            self.histbtn.setImage_(symbol("chevron.down" if shown else "chevron.right", 9))
+            self.histbtn.setAttributedTitle_(K.NSAttributedString.alloc().initWithString_attributes_(
+                " SENT TO YOUR AGENT", {K.NSFontAttributeName: K.NSFont.systemFontOfSize_weight_(10, 0.3),
+                                         K.NSForegroundColorAttributeName: K.NSColor.tertiaryLabelColor()}))
+            self.histbtn.setToolTip_("Hide what was sent to your agent" if shown
+                                     else "Show the last batches sent to your agent")
+            W, H = self.W, self.H
+            hc = COMPACT_HEIGHT if compact else H - fold
             f = self.panel.frame()
             top = f.origin.y + f.size.height
             self.panel.setFrame_display_(K.NSMakeRect(f.origin.x, top - hc, W, hc), True)
@@ -3706,7 +3760,7 @@ def run_app() -> None:
                                    red if can_rec else dim_bg, white if can_rec else dim_fg, can_rec)
                 self.rec.setToolTip_("Resume recording" if paused else "Start recording")
             can_send = ctl.has_unsent() and not ctl.sending
-            style_button(self.send, "Sending…" if ctl.sending else "Send", "paperplane.fill",
+            style_button(self.send, "Sending…" if ctl.sending else "Implement", "hammer.fill",
                                blue if can_send else dim_bg, white if can_send else dim_fg, can_send)
             style_button(self.drop, "Discard", "trash", neutral_bg if can_send else dim_bg,
                                white if can_send else dim_fg, can_send)
@@ -3824,7 +3878,7 @@ def run_app() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: shutdown())
     print(f"visual-mode running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
-    log("app started", pid=os.getpid(), build=BUILD, screen=ctl.screen and ctl.screen["label"],
+    log("app started", pid=os.getpid(), version=VERSION, build=BUILD_DETAIL, screen=ctl.screen and ctl.screen["label"],
         audio=default_audio_device())
     app.run()
 

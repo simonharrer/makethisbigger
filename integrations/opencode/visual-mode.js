@@ -71,7 +71,7 @@ export default async function visualModePlugin({ client, directory }) {
           });
           return (
             "Watching visual-mode: the widget is up, and each batch arrives in this session as a message. " +
-            "Tell the user: press Record, talk while pointing, press Send."
+            "Tell the user: press Record, talk while pointing, press Implement."
           );
         },
       },

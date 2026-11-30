@@ -9,18 +9,18 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 |---|---|
 | **Record / Pause / Resume** | Start recording, pause (unsent content is kept), resume |
 | Timer | Recorded time not sent yet; frozen while paused (red = recording, orange = paused) |
-| **Send** | Cut the current batch and hand it to your agent |
+| **Implement** | Cut the current batch and hand it to your agent, which implements it (`visual-mode send`) |
 | **Discard** | Throw away what was recorded but not sent yet; it never reaches the agent |
 | Display picker | Which display is recorded, or "No screen" to disable recording; remembered across restarts |
 | Deliver picker | Where the agent puts each batch's changes: a new pull request per batch from main, commits on main, one branch / pull request (asks for its name or #number), or no branch instructions (the batch says nothing about branches, commits or pull requests) |
 | Gear button | Opens the options window (below) |
 | ✨ line | The latest status message from the agent, with how long ago it came ("1 min ago") |
-| Sent to your agent | The last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
+| Sent to your agent | Folded away; click the heading to show the last 4 batches (and again to hide them): how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
-| Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the build (click it to open that commit on GitHub) and visual-mode.com |
+| Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the version (`v1.0.1`, `+` = uncommitted changes; the tooltip has the build time and commit, a click opens that commit on GitHub) and visual-mode.com |
 | Power button | Quit (asks for a second click if there is unsent content) |
-| Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, opens the options, records or pauses, sends, and quits |
+| Menu-bar icon | The mark in the menu bar, grey and red while recording; its menu shows or hides the widget, opens the options, records or pauses, implements (sends), and quits |
 
 ## The options window
 
@@ -118,7 +118,8 @@ claude plugin install visual-mode --marketplace simonharrer/visual-mode
 
 or in a session: `/plugin marketplace add simonharrer/visual-mode`, then `/plugin install visual-mode@visual-mode`
 (or simply `visual-mode skill install plugin`). The plugin brings
-the skill (`/visual`, also `/visual-mode:visual`) and a monitor: when the skill runs, the monitor starts
+the skill and a monitor. The `/` menu lists the skill as `/visual-mode:visual`, as Claude Code lists every
+plugin skill with its plugin's name, but typing `/visual` runs it too. When the skill runs, the monitor starts
 `visual-mode watch --follow`, and every batch reaches Claude as a notification, for the rest of the session. A
 session that was already open needs `/reload-plugins`. Updates: `visual-mode skill install`, or
 `claude plugin update visual-mode@visual-mode`. The plugin needs the `visual-mode` command from the installer:
@@ -190,7 +191,7 @@ with their time, in the batch's `closer` folder.
 
 ## Paste into a chat
 
-`visual-mode send --clipboard` sends the batch like Send, waits until it is processed, and puts it on the
+`visual-mode send --clipboard` sends the batch like Implement, waits until it is processed, and puts it on the
 clipboard instead of handing it to the agent: one image (a contact sheet with up to 12 numbered frames:
 what you said first, then screen changes and what clicks changed) and the timeline as text that refers to the
 frame numbers. Paste it into a chat (claude.ai, ChatGPT, Cursor, …) with ⌘V. The watching agent does not see
@@ -235,7 +236,7 @@ Settings page. Needs Xcode or the Command Line Tools.
 The recorder is built so that a batch cannot get lost:
 
 - **One recorder per recording session.** It runs from Rec until Pause (or a screen switch) and writes
-  2-second chunks to `~/.visual-mode/raw`. **Send only cuts by time**: it never stops or starts the
+  2-second chunks to `~/.visual-mode/raw`. **Implement (send) only cuts by time**: it never stops or starts the
   recorder, so a recorder that hangs on stop or fails to start cannot take a batch with it. Only one
   recorder runs at a time.
 - **Watchdog.** A recorder that exits or captures no frame for 8 s (ffmpeg's own frame counter) is stopped (q, then SIGTERM, then
@@ -258,7 +259,7 @@ The only content that can be lost is the chunk being written when a recorder has
 There is a first Windows version. It was written without a Windows machine at hand and has not been run on
 one, so expect rough edges and please report what breaks.
 
-- **What it has:** a plain window with the timer, Record/Pause, Send, Discard and the pickers for display,
+- **What it has:** a plain window with the timer, Record/Pause, Implement, Discard and the pickers for display,
   auto-send, deliver mode and microphone; the same batches, command line and skill as on macOS.
 - **What it lacks:** the frame around the recorded display, the ring around the cursor, the menu-bar icon,
   shortcuts and compact mode.

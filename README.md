@@ -53,6 +53,9 @@ claude plugin install visual-mode --marketplace simonharrer/visual-mode
 The plugin brings the `/visual` skill and a monitor that hands Claude each batch as it arrives, so Claude does
 not have to keep a watch running itself. It does not install the tool: run the installer above first.
 
+Claude Code lists every plugin skill with its plugin's name, so the `/` menu shows `/visual-mode:visual`. Typing
+`/visual` works all the same.
+
 - **Coming from the skill?** `visual-mode skill install plugin` installs the plugin and removes the personal
   copy in `~/.claude/skills/visual` (a backup goes to `~/.visual-mode/skill-previous`); two skills called
   `visual` would get in each other's way.
@@ -101,7 +104,7 @@ Restart opencode to load it. opencode 2.x changed its plugin API; there the skil
 ## Use
 
 Open your coding agent in the project you want to improve and type **`/visual`** (or say "start visual
-mode"). A small floating widget appears. Press **Record**, talk and point, press **Send**. Your agent
+mode"). A small floating widget appears. Press **Record**, talk and point, press **Implement**. Your agent
 reads the batch, changes the code, and reports back in the widget.
 
 /visual needs **Screen Recording** and **Microphone** permission for the app your agent runs in, for
@@ -110,8 +113,9 @@ example the terminal (System Settings, Privacy & Security). The widget shows a b
 In the widget you also pick the display and where the agent puts its changes: a new pull request per batch
 (the default), commits on main, one branch or pull request, or no instructions at all. **Discard** throws away
 what was recorded but not sent yet. The display that is recorded has a frame around it, grey when ready and red
-while recording. The gear opens the options: the microphone, automatic sending, how your speech is transcribed
-(languages, speech model, words to expect), shortcuts, and how long videos are kept.
+while recording. **Sent to your agent** unfolds the last batches you sent and whether they reached the agent.
+The gear opens the options: the microphone, automatic sending, how your speech is transcribed (languages, speech
+model, words to expect), shortcuts, and how long videos are kept.
 
 To try it, serve [`example/`](example/), a small orders page with a few flaws on purpose, and say what bothers
 you while pointing at it:

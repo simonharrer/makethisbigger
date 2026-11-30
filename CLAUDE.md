@@ -17,4 +17,6 @@ does not reach people who already have the plugin.
     than people may have installed, or a renamed or removed command, skill or monitor
 - `visual-mode.py` is not part of the plugin; the installer updates it. When a change there alters commands or
   output that the skill relies on, update the skill too, and so the version.
+- The same version is visual-mode's own: the widget shows it at the bottom left (`v1.0.1`, read from
+  `plugin.json`). So raise it for a release of `visual-mode.py` too, even when the plugin did not change.
 - Check with `claude plugin validate plugins/visual-mode` and `claude plugin validate .` before pushing.

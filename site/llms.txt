@@ -11,7 +11,7 @@
 
 1. Type /visual: in Claude Code, or another coding agent that has the skill, type /visual in the project you want to improve. The agent starts the tool, and a small floating widget appears.
 2. Talk and point: press Record, talk, and point with the mouse. The widget records the screen you pick, your microphone and the cursor.
-3. Send: each batch becomes a folder with a `timeline.md`: what you said, transcribed locally with whisper.cpp, and for every sentence the moment the cursor rested or clicked, as a zoomed crop and a full frame with a red ring around the cursor.
+3. Implement: press Implement, and each batch becomes a folder with a `timeline.md`: what you said, transcribed locally with whisper.cpp, and for every sentence the moment the cursor rested or clicked, as a zoomed crop and a full frame with a red ring around the cursor.
 4. The agent changes the code: Claude Code watches for new batches, reads them, and changes the code of whatever you were showing.
 
 ## Three ways to work with it
@@ -44,7 +44,7 @@ Nothing. /visual is open source under the MIT licence. You bring your own coding
 
 ### How do I install /visual?
 
-Run one line in the terminal: curl -fsSL https://visual-mode.com/install.sh | sh. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) installs the visual-mode plugin for Claude Code and the skill for other coding agents. Then give Screen Recording and Microphone permission to the app your agent runs in, and type /visual in your agent. Already have the tool? Add only the plugin: claude plugin install visual-mode --marketplace simonharrer/visual-mode, in Codex: codex plugin marketplace add simonharrer/visual-mode, then codex plugin add visual-mode@visual-mode, or in the GitHub Copilot CLI: copilot plugin marketplace add simonharrer/visual-mode, then copilot plugin install visual-mode@visual-mode.
+Run one line in the terminal: curl -fsSL https://visual-mode.com/install.sh | sh. The installer adds ffmpeg, whisper-cpp and uv with Homebrew if they are missing, downloads the speech model (about 1.6 GB, once) installs the visual-mode plugin for Claude Code and the skill for other coding agents. Then give Screen Recording and Microphone permission to the app your agent runs in, and type /visual in your agent. Already have the tool? Add only the plugin: claude plugin install visual-mode --marketplace simonharrer/visual-mode, in Codex: codex plugin marketplace add simonharrer/visual-mode, then codex plugin add visual-mode@visual-mode, or in the GitHub Copilot CLI: copilot plugin marketplace add simonharrer/visual-mode, then copilot plugin install visual-mode@visual-mode. Claude Code's / menu lists the plugin's skill as /visual-mode:visual; typing /visual works too.
 
 ### Where do the changes go?
 

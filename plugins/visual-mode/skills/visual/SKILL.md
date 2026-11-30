@@ -6,7 +6,7 @@ description: Visual input for a coding agent. Iterate on a UI or app from the us
 # /visual: visual mode with visual-mode
 
 `visual-mode` (see https://github.com/simonharrer/visual-mode) records the screen the floating widget is on,
-the microphone, and the mouse cursor. The widget has a record/pause button, **Send**, **Discard**, a display picker, the Deliver picker, a gear that opens
+the microphone, and the mouse cursor. The widget has a record/pause button, **Implement** (sends the batch to you), **Discard**, a display picker, the Deliver picker, a gear that opens
 the options window (microphone, auto-send, transcription, shortcuts, video) and a quit button.
 Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 - `SAID: "..."` lines (whisper transcript, any language, wall-clock aligned)
@@ -40,7 +40,7 @@ session: its lines arrive as notifications by themselves. Then do not arm a watc
 1. `visual-mode skill` (next section; update the skill if it says so).
 2. `visual-mode launch`, run from the repository of the app the user is working on. The widget appears.
 3. Follow `visual-mode watch` as described under "Feedback loop" (with the plugin, its monitor already does).
-4. Tell the user in one line: press Record, talk while pointing, press Send.
+4. Tell the user in one line: press Record, talk while pointing, press Implement.
 
 Words after the command (`/visual the checkout page`) are context for the batches that follow, not a task to
 start on before the first batch arrives.
@@ -123,7 +123,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
    `VISUAL-MODE idle: …` (no screen and nothing unsent for 10 minutes, `VISUAL_MODE_WATCH_IDLE_EXIT`).
    Do not re-arm after either; one short line in chat is enough.
    `watch` remembers what it printed, so re-arming does not lose or repeat batches.
-2. Tell the user they can press Rec, talk while pointing, and press Send (or turn on Auto).
+2. Tell the user they can press Record, talk while pointing, and press Implement (or turn on Auto).
 3. On each batch event:
    - `visual-mode say "Batch n: reading"`
    - Read `timeline.md`. Read the `zoom` image of every SAID moment (that is what the user pointed at) and
@@ -216,17 +216,17 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 
 ## Notes
 
-- No batch is lost by design: one recorder per session writes 2 s chunks and Send only cuts by time;
+- No batch is lost by design: one recorder per session writes 2 s chunks and Implement (send) only cuts by time;
   a watchdog replaces a dead or stalled recorder (the batch lists the gap); a failed batch keeps its raw
   video (error event says `visual-mode retry <n>`; run it); content left by a crash or quit arrives as a
   recovered batch on the next start (no cursor data, so no pointing frames).
-- Auto-sent batches without speech are skipped; a manual Send always produces a batch.
+- Auto-sent batches without speech are skipped; a manual Implement (send) always produces a batch.
 - A batch shows at most 24 moments (`VISUAL_MODE_MAX_MOMENTS`): one per sentence first, then further moments of
   sentences, then screen changes (at most a third), then clicks without speech. A double or triple click is one
   moment. `after` frames come on top. Anything left out can still be seen with `visual-mode frames`.
 - Batches sent with `visual-mode send --clipboard` (or the copy shortcut) go to the user's clipboard for a chat;
   `watch` does not show them to you.
-- The widget shows the unsent recorded time (frozen while paused) and a SENT history of the last
+- The widget shows the unsent recorded time (frozen while paused) and a folded history ("Sent to your agent") of the last
   4 batches (time, number, length, auto/manual, processing / → agent / skipped / failed).
   `visual-mode status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
 - The recorded screen is picked in the widget's "Screen:" dropdown, or with `visual-mode screens` /
