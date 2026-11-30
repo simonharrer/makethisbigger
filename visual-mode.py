@@ -2570,7 +2570,8 @@ def run_app() -> None:
 
     def make_overlay(s, mode: str):
         """mode: "rec" (being recorded, red pulsing), "ready" / "flash" (grey: recorded when you
-        press Rec; "flash" = thicker, right after picking it), "paused" (grey), "off" (other screen)."""
+        press Rec; "flash" = thicker, right after picking it), "paused" (orange, like the widget's timer:
+        recorded content waits to be sent or discarded), "off" (other screen)."""
         recorded = mode != "off"
         f, vf = s.frame(), s.visibleFrame()
         w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -2598,7 +2599,8 @@ def run_app() -> None:
             grey = K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.55, 0.55, 0.57, 1.0)  # not recording
             dark_grey = K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.27, 0.27, 0.29, 0.95)
             layer.setBorderWidth_({"rec": 10, "flash": 10}.get(mode, 6))
-            layer.setBorderColor_((red if mode == "rec" else grey).CGColor())
+            layer.setBorderColor_((red if mode == "rec" else K.NSColor.systemOrangeColor() if mode == "paused"
+                                   else grey).CGColor())
             pulse = Quartz.CABasicAnimation.animationWithKeyPath_("opacity")
             pulse.setFromValue_(1.0)
             pulse.setToValue_(0.35)
@@ -2660,30 +2662,36 @@ def run_app() -> None:
                                  | K.NSWindowCollectionBehaviorIgnoresCycle)
 
         view = K.NSImageView.alloc().initWithFrame_(K.NSMakeRect(0, 0, RING_BOX, RING_BOX))
-        view.setImage_(cursor_ring_image(False))
+        view.setImage_(cursor_ring_image("idle"))
         w.setContentView_(view)
         return w
 
     ring_images: dict = {}
 
-    def cursor_ring_image(recording: bool):
-        """The ring around the cursor: red while recording, grey while not."""
-        if recording not in ring_images:
-            rgb = (1.0, 0.118, 0.118) if recording else (0.52, 0.52, 0.54)
+    def ring_state() -> str:
+        """"rec" while recording, "paused" while paused with content not sent yet, else "idle"."""
+        return "rec" if ctl.recording else "paused" if ctl.paused_with_unsent() else "idle"
+
+    def cursor_ring_image(state: str):
+        """The ring around the cursor: red while recording, orange while paused (like the widget's timer),
+        grey otherwise."""
+        if state not in ring_images:
+            ring = (K.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.118, 0.118, 1.0) if state == "rec"
+                    else K.NSColor.systemOrangeColor() if state == "paused"
+                    else K.NSColor.colorWithSRGBRed_green_blue_alpha_(0.52, 0.52, 0.54, 1.0))
 
             def draw(rect):
                 c, r = RING_BOX / 2, 21.0
                 circle = K.NSBezierPath.bezierPathWithOvalInRect_(K.NSMakeRect(c - r, c - r, 2 * r, 2 * r))
-                for color, width in ((K.NSColor.whiteColor(), 6.5),
-                                     (K.NSColor.colorWithSRGBRed_green_blue_alpha_(rgb[0], rgb[1], rgb[2], 1.0), 3.5)):
+                for color, width in ((K.NSColor.whiteColor(), 6.5), (ring, 3.5)):
                     color.set()
                     circle.setLineWidth_(width)
                     circle.stroke()
                 return True
 
-            ring_images[recording] = K.NSImage.imageWithSize_flipped_drawingHandler_(
+            ring_images[state] = K.NSImage.imageWithSize_flipped_drawingHandler_(
                 K.NSMakeSize(RING_BOX, RING_BOX), False, draw)
-        return ring_images[recording]
+        return ring_images[state]
 
     def sync_overlays(widget_panel):
         flashing = now() < ctl.flash_until
@@ -3486,7 +3494,7 @@ def run_app() -> None:
         @objc.python_method
         def syncRing(self):
             shown = cursor_ring_shown()
-            rec = bool(ctl.recording)
+            rec = ring_state()
             if shown and self.ringwin is not None and rec != self.ring_rec:
                 self.ring_rec = rec
                 self.ringwin.contentView().setImage_(cursor_ring_image(rec))

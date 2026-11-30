@@ -31,7 +31,7 @@ applies at once and is remembered in `~/.visual-mode/config.json`.
 |---|---|
 | Microphone | The system's input, one you pick, or none. A close microphone transcribes much better than a display's built-in one; a change applies from the next Record or Resume (`visual-mode audio`) |
 | Send automatically | Off, every 30 s, 1, 2 or 5 min; batches without speech are skipped (`visual-mode auto`) |
-| Ring around the mouse cursor | A ring follows the mouse cursor on screen, grey while not recording and red while recording, so that people watching your screen see where you point (`visual-mode ring`) |
+| Ring around the mouse cursor | A ring follows the mouse cursor on screen, grey while not recording, red while recording and orange while paused with something not sent yet, so that people watching your screen see where you point (`visual-mode ring`) |
 | Note on the recorded screen | The "Ready …" / "● REC …" note; the coloured frame stays (`visual-mode note`) |
 | Spoken languages | English and German (default), one of them, French, Spanish, or any language; anything else whisper detects is transcribed again in an allowed one (`visual-mode languages`) |
 | Speech model | The whisper model: Large v3 turbo (1.6 GB, best, installed by default), its compressed version (574 MB), Small (488 MB) or Base (148 MB, fastest). Picking one that is not there downloads it from Hugging Face, with the progress below the picker (`visual-mode model`) |
@@ -41,7 +41,8 @@ applies at once and is remembered in `~/.visual-mode/config.json`.
 
 While the app runs, the selected display shows a grey frame with a **Ready** badge, so you always
 know which screen Rec will record. While recording, it turns into a pulsing red frame with a
-**● REC** badge, and other displays show **Not recorded**. The frames are click-through and kept
+**● REC** badge, and other displays show **Not recorded**. Paused with something not sent yet, the frame
+is orange, like the widget's timer. The frames are click-through and kept
 out of the recording.
 
 ## CLI
@@ -70,7 +71,7 @@ visual-mode auto <seconds|off>      periodic sending
 visual-mode screens                 list displays (* = selected)
 visual-mode screen <n|name|none>    pick the recorded display (none = recording disabled)
 visual-mode note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
-visual-mode ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, else grey)
+visual-mode ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, orange while paused, else grey)
 visual-mode compact [on|off|toggle] make the widget small: only the timer and the three buttons
 visual-mode shortcut [record|send|copy <keys|off>]  system-wide shortcuts for record/pause, send and
                                 send to clipboard, e.g. visual-mode shortcut record ctrl+alt+r

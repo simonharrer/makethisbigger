@@ -80,7 +80,7 @@ visual-mode note on | off     # show/hide the note on the recorded screen (also 
                           #   the coloured frame stays
 visual-mode compact on | off  # widget small (timer and the three buttons only) or whole
 visual-mode shortcut [record | send | copy <keys | off>]  # system-wide shortcuts, e.g. shortcut record ctrl+alt+r
-visual-mode ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also in the options)
+visual-mode ring on | off     # a ring around the mouse cursor on screen, red while recording, orange while paused, else grey (also in the options)
 visual-mode auto 60 | off     # periodic sending
 visual-mode frames <n> --at 0:12 | --at "words said" | --from 0:10 --to 0:14  [--count 8] [--full]
                           # a closer look: more frames around a moment of batch n, from its video; prints
@@ -236,7 +236,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 - The recorded screen is picked with the widget's display button (left of the gear), or with `visual-mode screens` /
   `visual-mode screen <n|name|none>` (default: the last pick, else the display the widget starts on).
   "No screen" disables recording (and pauses a running one). While the app runs and is not
-  recording, the selected display shows a grey "Ready" frame. Picking a screen flashes
+  recording, the selected display shows a grey "Ready" frame (orange "Paused" while something recorded is not sent yet). Picking a screen flashes
   "This screen will be recorded" on it for 2s; while recording, switching moves the recording at once
   and keeps what was recorded so far in the batch. While recording, that display gets a pulsing red frame and a
   "● REC" badge, and the widget gets a red border; other displays show "Not recorded".
