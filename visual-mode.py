@@ -25,6 +25,13 @@ Commands:
   visual-mode screen <n|name>  record that display (switches immediately when recording)
   visual-mode screen none      no screen: recording disabled (pauses a running recording)
   visual-mode send             cut the current batch and send it
+  visual-mode send --clipboard  send it, and once processed put it on the clipboard instead of handing it to the
+                           agent: one image with the numbered frames and the timeline as text, to paste into a
+                           chat (claude.ai, ChatGPT, Cursor, …)
+  visual-mode copy [n]         put batch n (default: the latest) on the clipboard the same way
+  visual-mode frames <n> --at <0:12 | "words said"> | --from 0:10 --to 0:14  [--count 8] [--full]
+                           a closer look: more frames around a moment, from the video a batch keeps for
+                           VISUAL_MODE_VIDEO_HOURS (24); prints their paths and one sheet with all of them
   visual-mode retry <n>        process a failed batch again from the raw video it kept
   visual-mode deliver [pr | main | branch <name or #PR> | none]   where Claude puts each batch's changes: a
                            new pull request per batch from main (default), commits on main, one branch/PR,
@@ -33,7 +40,8 @@ Commands:
                            suggests (launch and watch remember the git repository they run in)
   visual-mode note [on|off|toggle]  show or hide the note on the recorded screen (the frame stays)
   visual-mode compact [on|off|toggle]  make the widget small: only the timer and the three buttons
-  visual-mode shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send, e.g.
+  visual-mode shortcut [record|send|copy <keys|off>]  system-wide shortcuts for record/pause, send and send
+                           to clipboard, e.g.
                            visual-mode shortcut record ctrl+alt+r (applies within a few seconds)
   visual-mode ring [on|off|toggle]  show a red ring around the mouse cursor on screen, like the one in the
                            frames, so that people watching your screen see where you point
@@ -61,6 +69,7 @@ Every action is logged to ~/.visual-mode/visual-mode.log.
 """
 from __future__ import annotations
 
+import bisect
 import json
 import math
 import os
@@ -102,7 +111,9 @@ LANG = os.environ.get("VISUAL_MODE_LANG", "auto")  # one fixed language; overrid
 DEFAULT_LANGUAGES = os.environ.get("VISUAL_MODE_LANGUAGES", "en,de")
 AUDIO = os.environ.get("VISUAL_MODE_AUDIO", "")  # device name, "none", or "" = system default input
 FPS = int(os.environ.get("VISUAL_MODE_FPS", "5"))
-KEEP_VIDEO = os.environ.get("VISUAL_MODE_KEEP_VIDEO") == "1"
+KEEP_VIDEO = os.environ.get("VISUAL_MODE_KEEP_VIDEO") == "1"  # keep each batch's video with sound, for good
+# Otherwise a batch keeps its video without sound this many hours, for `visual-mode frames` (0 = not at all).
+VIDEO_HOURS = float(os.environ.get("VISUAL_MODE_VIDEO_HOURS", "24"))
 MAX_MOMENTS = int(os.environ.get("VISUAL_MODE_MAX_MOMENTS", "24"))
 # The watch ends after this many seconds with no screen picked and nothing unsent (see cmd_watch).
 WATCH_IDLE_EXIT = int(os.environ.get("VISUAL_MODE_WATCH_IDLE_EXIT", "600"))
@@ -699,8 +710,10 @@ class Clip:
     rendering read. Wall clock = actual_start + offset in the file."""
 
     def __init__(self, path: Path, screen: dict, audio: str, actual_start: float, duration: float,
-                 clip_from: float, clip_to: float):
+                 clip_from: float, clip_to: float, capture: str | None = None):
         self.path, self.screen, self.audio = path, screen, audio
+        self.capture = capture  # sck, avfoundation or gdigrab: how the screen was captured
+        self.lag = 0.0  # how many seconds the picture runs behind the wall clock (see video_lag)
         self.actual_start, self.duration = actual_start, duration
         self.clip_from, self.clip_to = clip_from, clip_to
 
@@ -735,6 +748,7 @@ class Controller:
         self.batch_no = self._next_batch_no()
         self.jobs: queue.Queue = queue.Queue()
         self._recover()
+        threading.Thread(target=expire_videos, daemon=True, name="expire-videos").start()
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
 
     def _next_batch_no(self) -> int:
@@ -972,7 +986,7 @@ class Controller:
         self.set_auto(AUTO_STEPS[(i + 1) % len(AUTO_STEPS)])
 
     def _queue(self, t0: float, t1: float, manual: bool, samples: list, apps: list,
-               recovered: bool = False, deliver: dict | None = None) -> int:
+               recovered: bool = False, deliver: dict | None = None, clipboard: bool = False) -> int:
         """Queue the batch t0..t1 for the worker (caller holds the lock). Recorders are not touched."""
         no = self.batch_no
         self.batch_no += 1
@@ -981,14 +995,15 @@ class Controller:
         self.history.appendleft(entry)
         recs = [r for r in self.recorders if r.started_at < t1 and (r.stopped_at or now()) > t0]
         self.jobs.put(dict(no=no, t0=t0, t1=t1, recs=recs, samples=samples, apps=apps, manual=manual,
-                           recovered=recovered, entry=entry, deliver=deliver or deliver_mode()))
+                           recovered=recovered, entry=entry, deliver=deliver or deliver_mode(), clipboard=clipboard))
         log("batch queued", batch=no, t0=t0, t1=t1, recorders=",".join(r.name for r in recs) or "none",
             seconds=entry["seconds"], samples=len(samples), recovered=recovered)
         return no
 
-    def send(self, manual: bool = True) -> dict:
+    def send(self, manual: bool = True, clipboard: bool = False) -> dict:
         """Cut a batch at now. Only bookkeeping: the recorder keeps running, the worker collects the
-        chunks, so nothing here can lose recorded content."""
+        chunks, so nothing here can lose recorded content. clipboard: the batch is for pasting into a chat
+        (`send --clipboard`), so the watching agent leaves it alone."""
         log("action send", manual=manual, recording=self.recording, unsent=self.unsent_seconds())
         with self.lock:
             if not self.has_unsent():
@@ -1000,11 +1015,44 @@ class Controller:
             samples = [s for s in self.samples if t0 - 1 <= s[0] <= t1 + 1]
             while self.samples and self.samples[0][0] < t1 - 2:
                 self.samples.popleft()
-            no = self._queue(t0, t1, manual, samples=samples, apps=list(self.apps), deliver=deliver_mode())
+            no = self._queue(t0, t1, manual, samples=samples, apps=list(self.apps), deliver=deliver_mode(),
+                             clipboard=clipboard)
             if self.auto and self.recording:
                 self.next_auto = now() + self.auto
             self.status = f"Batch {no}: processing…"
         return {"ok": True, "batch": no}
+
+    def send_to_clipboard(self) -> None:
+        """The copy shortcut: send the batch, and once it is processed put it on the clipboard (in a thread)."""
+        since = len(READY.read_text().splitlines()) if READY.exists() else 0
+        r = self.send(manual=True, clipboard=True)
+        if not r.get("ok"):
+            return
+        e = wait_for_batch(r["batch"], since)
+        if not e or not e.get("timeline"):
+            self.status = f"Batch {r['batch']}: nothing to copy ({(e or {}).get('error') or (e or {}).get('skipped') or 'timed out'})"
+            return
+        try:
+            from PyObjCTools import AppHelper
+
+            done = threading.Event()
+            result: dict = {}
+
+            def copy():
+                try:
+                    result["text"] = copy_batch(r["batch"])
+                except Exception as ex:  # noqa: BLE001
+                    result["error"] = ex
+                done.set()
+
+            AppHelper.callAfter(copy)  # the pasteboard is used from the main thread
+            done.wait(60)
+            if "error" in result:
+                raise result["error"]
+            self.status = f"Batch {r['batch']} is on the clipboard: paste it into your chat"
+        except Exception as ex:  # noqa: BLE001
+            log_exc("copy to clipboard failed", ex, batch=r["batch"])
+            self.status = f"Batch {r['batch']}: copying failed: {ex}"[:140]
 
     def retry(self, no: int) -> dict:
         """Process a failed batch again from the raw video and job it kept."""
@@ -1067,7 +1115,7 @@ class Controller:
                 log("using unfinished chunk", rec=r.name, alive=r.alive())
             expect = [max(t0, r.started_at), min(t1, r.stopped_at or t1)]
             parts.append({"rec": r.name, "screen": r.screen, "audio": r.audio, "chunks": chunks,
-                          "expected": expect})
+                          "expected": expect, "capture": r.capture})
         return parts
 
     def _consume(self, t: float) -> None:
@@ -1093,6 +1141,7 @@ class Controller:
                 self._consume(job["discard_until"])
                 continue
             self.busy += 1
+            expire_videos()
             log("batch processing", batch=job["no"])
             d = Path(job["dir"]) if job.get("dir") else (
                 BATCHES / f"{job['no']:04d}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(job['t0']))}")
@@ -1222,7 +1271,7 @@ def join_chunks(part: dict, t0: float, t1: float, work: Path, i: int) -> Clip | 
     # the span recorded is what the chunks cover in wall-clock time; an unfinished chunk can have broken
     # packet times, so the file may be shorter (frames and audio offsets are clamped to it)
     return Clip(out, part["screen"], part["audio"], start, duration,
-                max(t0, start), min(t1, max(start + duration, chunks[-1]["end"])))
+                max(t0, start), min(t1, max(start + duration, chunks[-1]["end"])), part.get("capture"))
 
 
 def gaps_of(part: dict, min_len: float = 2.5) -> list[tuple[float, float]]:
@@ -1489,10 +1538,156 @@ def seg_for(segs: list, t: float) -> Clip:
     return min(segs, key=lambda s: min(abs(t - s.clip_from), abs(t - (s.clip_to or s.clip_from))))
 
 
-def render_frame(seg: Clip, t: float, x: float, y: float, base: Path) -> dict:
+# -- what the screen did by itself: the result of a click, a page loading, a dialog, something shown briefly --
+CHANGE_SIZE = (320, 180)  # frames are compared at this size, in grey levels
+CHANGE_MIN = 0.004  # a screen change gets a frame of its own when this share of the screen changed (0.4 %)
+AFTER_CLICK_MIN = 0.0005  # the smallest visible result of a click (0.05 %; the mouse cursor is masked out)
+AFTER_CLICK_WINDOW = 1.5  # a click's result starts within this many seconds
+QUIET = 1.0  # a change is over when nothing moved for this long
+MAX_CHANGE = 3.0  # a change that goes on longer (an animation, a video) is cut into pieces this long
+
+
+def grey_frames(seg: Clip, size: tuple[int, int]):
+    """The clip's frames from clip_from to clip_to at FPS, scaled to size, in grey levels: (video time, image).
+    Video time is wall clock as the chunk timing has it, before the lag is taken off."""
+    from PIL import Image
+
+    a = max(0.0, seg.clip_from - seg.actual_start)
+    b = min(seg.duration, (seg.clip_to or seg.clip_from) - seg.actual_start)
+    if b - a < 0.5:
+        return
+    W, H = size
+    proc = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}",
+                             "-i", str(seg.path), "-an", "-vf", f"fps={FPS},scale={W}:{H},format=gray",
+                             "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    try:
+        i = 0
+        while True:
+            raw = proc.stdout.read(W * H)
+            if len(raw) < W * H:
+                return
+            yield seg.actual_start + a + i / FPS, Image.frombytes("L", (W, H), raw)
+            i += 1
+    finally:
+        proc.stdout.close()
+        proc.wait()
+
+
+LAG_STEPS = [k / FPS for k in range(0, int(2 * FPS) + 1)]  # lags tried: 0 to 2 s, one frame apart
+
+
+def video_lag(seg: Clip, samples: list) -> float:
+    """How far the picture runs behind the wall clock. A chunk's start is estimated from when its file was
+    written, so encoder and muxer latency make the video look later than it was (about 0.8 s with
+    ScreenCaptureKit). Measured from the mouse cursor the capture draws: masked where the cursor samples say it
+    was, shifted by the right lag, the frame-to-frame change left over is smallest. 0 when that is not clear
+    (too little movement)."""
+    from PIL import ImageChops, ImageDraw
+
+    if seg.capture == "avfoundation" or seg.actual_start is None or len(samples) < 10:
+        return 0.0
+    W, H = 480, 270
+    fx, fy, fw, fh = seg.screen["frame"]
+    cw, ch = 26 * W / fw + 2, 32 * H / fh + 2  # the arrow cursor
+    times = [s[0] for s in samples]
+
+    def at(t):
+        i = bisect.bisect_right(times, t) - 1
+        return samples[max(i, 0)]
+
+    left = [0] * len(LAG_STEPS)
+    moving = 0
+    prev = None
+    for t, img in grey_frames(seg, (W, H)):
+        if prev is not None:
+            diff = ImageChops.difference(img, prev).point(lambda v: 255 if v > 24 else 0)
+            total = diff.histogram()[255]
+            if 0 < total < W * H * 0.002:  # only frames where little more than the cursor moved
+                moving += 1
+                for k, lag in enumerate(LAG_STEPS):
+                    d = diff.copy()
+                    draw = ImageDraw.Draw(d)
+                    for q in (at(t - lag), at(t - 1 / FPS - lag)):
+                        px, py = (q[1] - fx) * W / fw, ((fy + fh) - q[2]) * H / fh
+                        draw.rectangle([px - 2, py - 2, px + cw, py + ch], fill=0)
+                    left[k] += d.histogram()[255]
+        prev = img
+    best = min(range(len(LAG_STEPS)), key=lambda k: left[k])
+    clear = moving >= 10 and left[0] > 0 and left[best] < left[0] * 0.85
+    log("video lag", clip=seg.path.name, lag=LAG_STEPS[best] if clear else 0.0, frames=moving,
+        left=" ".join(str(v) for v in left))
+    return LAG_STEPS[best] if clear else 0.0
+
+
+def screen_changes(seg: Clip, samples: list) -> list[dict]:
+    """The bursts of change in a clip (a page loading, a dialog opening, a scroll), each with the state it settled
+    in and the moment it differed most from before (to catch what was shown only briefly). The mouse cursor is
+    masked out, so moving it does not count. Times are wall clock; boxes are fractions of the frame."""
+    from PIL import ImageChops, ImageDraw
+
+    if seg.capture == "avfoundation" or seg.actual_start is None:
+        return []  # that capture has the widget, its ticking timer and the badges in the picture
+    W, H = CHANGE_SIZE
+    fx, fy, fw, fh = seg.screen["frame"]
+    cw, ch = 40 * W / fw + 3, 48 * H / fh + 3  # the cursor image, generously
+    cursor = [s for s in samples if seg.clip_from - 1 <= s[0] <= (seg.clip_to or seg.clip_from) + 1]
+
+    def changed(img, other, *times) -> tuple[float, tuple | None]:
+        diff = ImageChops.difference(img, other).point(lambda v: 255 if v > 24 else 0)
+        draw = ImageDraw.Draw(diff)
+        for t in times:  # where the cursor was drawn around these frames
+            for s in cursor:
+                if t - 0.3 <= s[0] <= t + 0.1:
+                    px, py = (s[1] - fx) * W / fw, ((fy + fh) - s[2]) * H / fh
+                    draw.rectangle([px - 3, py - 3, px + cw, py + ch], fill=0)
+        box = diff.getbbox()
+        return diff.histogram()[255] / (W * H), box and (box[0] / W, box[1] / H, box[2] / W, box[3] / H)
+
+    bursts: list[dict] = []
+    prev = ref = None
+    ref_t = t = 0.0
+    burst: dict | None = None
+
+    def close(img, at):
+        net, box = changed(img, ref, at, ref_t)
+        burst.update(net=net, box=box, t=min(burst["last"] + 0.2, at))
+        if max(net, burst["peak"]) >= AFTER_CLICK_MIN:
+            bursts.append(burst)
+
+    for vt, img in grey_frames(seg, (W, H)):
+        t = vt - seg.lag  # when it was on screen
+        if prev is None:
+            prev, ref, ref_t = img, img, t
+            continue
+        step, _ = changed(img, prev, t, t - 1 / FPS)
+        if step >= 0.0003:
+            burst = burst or dict(start=t, last=t, peak=0.0, peak_t=t, peak_box=None)
+            burst["last"] = t
+        if burst is not None:
+            vs_before, box = changed(img, ref, t, ref_t)
+            if vs_before > burst["peak"]:
+                burst.update(peak=vs_before, peak_t=t, peak_box=box)
+            if t - burst["last"] >= QUIET or t - burst["start"] >= MAX_CHANGE:
+                close(img, t)
+                ref, ref_t, burst = img, t, None
+        prev = img
+    if burst is not None:
+        close(prev, t)
+    return bursts
+
+
+def shown_briefly(b: dict) -> bool:
+    """The burst showed something that was gone again when it settled (a toast, a flash, an error)."""
+    return b["peak"] >= CHANGE_MIN and b["net"] < b["peak"] / 3
+
+
+def render_frame(seg: Clip, t: float, x: float | None, y: float | None, base: Path,
+                 region: tuple | None = None) -> dict:
+    """The frame at wall-clock time t: `full` (scaled down) and `zoom`, a crop around the cursor at (x, y), or
+    around region (fractions of the frame: what changed) when given. A red ring marks the cursor."""
     from PIL import Image, ImageDraw
 
-    off = min(max(t - seg.actual_start, 0), max(seg.duration - 0.15, 0))
+    off = min(max(t + seg.lag - seg.actual_start, 0), max(seg.duration - 0.15, 0))
     png = base.with_suffix(".png")
     # The very end of a clip can lack a decodable frame (after a pause its reported length may reach past
     # the last video frame): step back until one comes out, so that a moment there cannot fail the batch.
@@ -1508,24 +1703,60 @@ def render_frame(seg: Clip, t: float, x: float, y: float, base: Path) -> dict:
     png.unlink(missing_ok=True)
     W, H = img.size
     fx, fy, fw, fh = seg.screen["frame"]
-    lx, ly = x - fx, (fy + fh) - y  # Cocoa (bottom-left origin) -> screen top-left points
-    on_screen = 0 <= lx <= fw and 0 <= ly <= fh
-    out = {"pt": (round(lx), round(ly)), "on_screen": on_screen}
-    if on_screen:
-        px, py = lx * W / fw, ly * H / fh
-        d = ImageDraw.Draw(img)
-        r, w = W / 70, max(3, int(W / 640))
-        d.ellipse([px - r - w, py - r - w, px + r + w, py + r + w], outline=(255, 255, 255), width=w)
-        d.ellipse([px - r, py - r, px + r, py + r], outline=(255, 30, 30), width=w)
-        cw, ch = int(W * 0.32), int(H * 0.32)
-        left = int(min(max(px - cw / 2, 0), W - cw))
-        top = int(min(max(py - ch / 2, 0), H - ch))
+    out: dict = {"pt": None, "on_screen": False}
+    crop = None
+    if x is not None and y is not None:
+        lx, ly = x - fx, (fy + fh) - y  # Cocoa (bottom-left origin) -> screen top-left points
+        out = {"pt": (round(lx), round(ly)), "on_screen": 0 <= lx <= fw and 0 <= ly <= fh}
+        if out["on_screen"]:
+            px, py = lx * W / fw, ly * H / fh
+            d = ImageDraw.Draw(img)
+            r, w = W / 70, max(3, int(W / 640))
+            d.ellipse([px - r - w, py - r - w, px + r + w, py + r + w], outline=(255, 255, 255), width=w)
+            d.ellipse([px - r, py - r, px + r, py + r], outline=(255, 30, 30), width=w)
+            crop = (px, py, W * 0.32, H * 0.32)
+    if region:
+        x0, y0, x1, y1 = region[0] * W, region[1] * H, region[2] * W, region[3] * H
+        cw, ch = min(W, max((x1 - x0) * 1.3, W * 0.32)), min(H, max((y1 - y0) * 1.3, H * 0.32))
+        crop = ((x0 + x1) / 2, (y0 + y1) / 2, cw, ch) if cw < W * 0.8 or ch < H * 0.8 else None
+    if crop:
+        cx, cy, cw, ch = crop
+        left = int(min(max(cx - cw / 2, 0), W - cw))
+        top = int(min(max(cy - ch / 2, 0), H - ch))
         zoom = base.parent / (base.name + "_zoom.jpg")
-        img.crop((left, top, left + cw, top + ch)).save(zoom, quality=85)
+        img.crop((left, top, left + int(cw), top + int(ch))).save(zoom, quality=85)
         out["zoom"] = str(zoom)
     full = base.parent / (base.name + "_full.jpg")
     img.resize((1600, int(1600 * H / W))).save(full, quality=80)
     out["full"] = str(full)
+    return out
+
+
+def make_sheet(tiles: list[tuple[str, str]], out: Path, cols: int | None = None, tile: tuple = (640, 400)) -> Path:
+    """One image of several (a contact sheet): each fitted into a tile, labelled, in a grid."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    cols = cols or max(1, math.ceil(math.sqrt(len(tiles))))
+    rows = math.ceil(len(tiles) / cols)
+    tw, th = tile
+    label_h, pad = 34, 8
+    sheet = Image.new("RGB", (pad + cols * (tw + pad), pad + rows * (label_h + th + pad)), (28, 28, 30))
+    try:
+        font = ImageFont.load_default(size=22)
+    except TypeError:  # Pillow before 10.1
+        font = ImageFont.load_default()
+    draw = ImageDraw.Draw(sheet)
+    for k, (path, label) in enumerate(tiles):
+        r, c = divmod(k, cols)
+        x, y = pad + c * (tw + pad), pad + r * (label_h + th + pad)
+        draw.text((x + 4, y + 5), label, fill=(255, 255, 255), font=font)
+        im = Image.open(path).convert("RGB")
+        im.thumbnail((tw, th))
+        sheet.paste(im, (x + (tw - im.width) // 2, y + label_h + (th - im.height) // 2))
+    if out.suffix == ".png":
+        sheet.save(out)
+    else:
+        sheet.save(out, quality=85)
     return out
 
 
@@ -1541,8 +1772,9 @@ def spread(items: list, n: int) -> list:
 
 def select_moments(moments: list[dict], limit: int) -> list[dict]:
     """The moments a batch shows, at most limit, in time order. What was said comes first: one moment for every
-    sentence, then the further moments of sentences (a second click, another resting point), and only then clicks
-    without speech, which are navigation context. Each group is spread evenly when it does not fit."""
+    sentence, then the further moments of sentences (a second click, another resting point), then what the screen
+    did by itself (at most a third of the limit), and only then clicks without speech, which are navigation
+    context. Each group is spread evenly when it does not fit."""
     by_time = sorted(moments, key=lambda m: m["t"])
     first, more, seen = [], [], set()
     for m in by_time:
@@ -1550,9 +1782,11 @@ def select_moments(moments: list[dict], limit: int) -> list[dict]:
             continue
         (more if m["speech"] in seen else first).append(m)
         seen.add(m["speech"])
-    silent = [m for m in by_time if m["speech"] is None]
+    changes = [m for m in by_time if m["speech"] is None and m["kind"] in ("change", "flash")]
+    silent = [m for m in by_time if m["speech"] is None and m["kind"] not in ("change", "flash")]
     chosen = spread(first, limit)
     chosen += spread(more, limit - len(chosen))
+    chosen += spread(changes, min(limit - len(chosen), max(limit // 3, 1)))
     chosen += spread(silent, limit - len(chosen))
     return sorted(chosen, key=lambda m: m["t"])
 
@@ -1633,6 +1867,37 @@ def process_batch(job: dict, d: Path) -> dict:
     end = cursor_at(samples, t1 - END_MARGIN)
     end_t = max(t0, t1 - END_MARGIN)
 
+    # 2b. what the screen did by itself: the result of each click, other changes, what was shown only briefly
+    for s in segs:
+        s.lag = video_lag(s, samples)
+    bursts = [b for s in segs for b in screen_changes(s, samples)]
+    watched = [s for s in segs if s.capture != "avfoundation" and s.actual_start is not None]
+    taken: set[int] = set()
+    for m in moments:
+        if m["kind"] != "click":
+            continue
+        hit = next((k for k, b in enumerate(bursts) if m["t"] - 0.2 <= b["start"] <= m["t"] + AFTER_CLICK_WINDOW), None)
+        if hit is not None:
+            taken.add(hit)
+            m["after"] = bursts[hit]
+        elif any(s.clip_from <= m["t"] and m["t"] + AFTER_CLICK_WINDOW <= (s.clip_to or t1) for s in watched):
+            m["no_change"] = True
+    for k, b in enumerate(bursts):
+        if k in taken:
+            continue
+        for kind, t, box, share in (("change", b["t"], b["box"], b["net"]),
+                                    ("flash", b["peak_t"], b["peak_box"], b["peak"])):
+            if kind == "change" and (share < CHANGE_MIN or t > end_t - 1.0):
+                continue  # too small, or the END STATE frame shows it
+            if kind == "flash" and not shown_briefly(b):
+                continue
+            c = cursor_at(samples, t)
+            moments.append(dict(t=t, x=c and c[1], y=c and c[2], kind=kind, speech=None, dwell=0, region=box,
+                                area=area_pt(box, seg_for(segs, t)), lasted=round(b["last"] - b["start"], 1)))
+    if bursts:
+        log("screen changes", batch=no, bursts=len(bursts), after_clicks=len(taken),
+            changes=sum(m["kind"] == "change" for m in moments), flashes=sum(m["kind"] == "flash" for m in moments))
+
     found = len(moments)
     moments = select_moments(moments, MAX_MOMENTS)
     if found > len(moments):
@@ -1642,79 +1907,71 @@ def process_batch(job: dict, d: Path) -> dict:
 
     # 3. frames (reuse a frame when two moments are basically the same picture)
     rendered: list[dict] = []
+    afters: dict[int, dict] = {}  # a click listed under two sentences has one after frame
     for k, m in enumerate(moments, 1):
-        twin = next((r for r in rendered if abs(r["t"] - m["t"]) < 0.8
+        twin = next((r for r in rendered if abs(r["t"] - m["t"]) < 0.8 and r["kind"] not in ("change", "flash")
+                     and m["kind"] not in ("change", "flash", "end")
                      and math.dist((r["x"], r["y"]), (m["x"], m["y"])) < 30), None)
-        if twin and m["kind"] != "end":
+        if twin:
             m["img"] = twin["img"]
         else:
-            m["img"] = render_frame(seg_for(segs, m["t"]), m["t"], m["x"], m["y"], frames / f"m{k:02d}")
+            m["img"] = render_frame(seg_for(segs, m["t"]), m["t"], m["x"], m["y"], frames / f"m{k:02d}",
+                                    region=m.get("region"))
         m["app"] = app_at(apps, m["t"])
+        if m.get("after"):
+            b = m["after"]
+            if id(b) not in afters:
+                brief = b["net"] < b["peak"] / 3  # most of it was gone again when the screen settled
+                at = b["peak_t"] if brief else b["t"]
+                c = cursor_at(samples, at)
+                box = b["peak_box"] if brief else b["box"]
+                afters[id(b)] = dict(t=at, brief=brief, area=area_pt(box, seg_for(segs, at)),
+                                     img=render_frame(seg_for(segs, at), at, c and c[1], c and c[2],
+                                                      frames / f"m{k:02d}a", region=box))
+            m["after"] = afters[id(b)]
         rendered.append(m)
 
-    # 4. timeline.md
+    # 4. the video, kept for a closer look (`visual-mode frames`): without sound unless VISUAL_MODE_KEEP_VIDEO=1
+    video_until = None
+    if KEEP_VIDEO or VIDEO_HOURS > 0:
+        clips = []
+        for i, c in enumerate(segs):
+            dst = d / f"video-{i}.mkv"
+            if KEEP_VIDEO:
+                shutil.move(str(c.path), str(dst))
+            else:
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(c.path), "-an",
+                                "-c", "copy", str(dst)], check=False)
+            if dst.exists() and dst.stat().st_size > 0:
+                clips.append(dict(file=dst.name, screen=c.screen, actual_start=c.actual_start, duration=c.duration,
+                                  clip_from=c.clip_from, clip_to=c.clip_to, capture=c.capture, lag=c.lag))
+        if clips:
+            video_until = None if KEEP_VIDEO else now() + VIDEO_HOURS * 3600
+            (d / "video.json").write_text(json.dumps({"until": video_until, "kept": True, "clips": clips}))
+
+    # 5. timeline.md, and batch.json with what it is made of (for `visual-mode copy`)
     rec_s = sum((g.clip_to or t1) - g.clip_from for g in segs)
-    rel = lambda t: fmt_dur(t - t0)  # noqa: E731
-
-    def img_lines(m):
-        im = m["img"]
-        where = (f"cursor at ({im['pt'][0]}, {im['pt'][1]}) pt" if im["on_screen"]
-                 else "cursor on another screen")
-        lines = [f"  - {m['kind']} @ {rel(m['t'])} · {where}"
-                 + (f" · rested {m['dwell']:.1f}s" if m["dwell"] else "")
-                 + (f" · app: {m['app']}" if m["app"] else "")]
-        if im.get("zoom"):
-            lines.append(f"    zoom: {im['zoom']}")
-        lines.append(f"    full: {im['full']}")
-        return lines
-
-    out = [
-        f"# visual-mode batch {no}",
-        "",
+    info = [
         f"- Recorded {time.strftime('%H:%M:%S', time.localtime(t0))} to "
         f"{time.strftime('%H:%M:%S', time.localtime(t1))} ({int(rec_s)} s recorded"
         + (", paused in between; timestamps are wall-clock since start)"
            if t1 - t0 > rec_s + sum(b - a for a, b in gaps) + 3 else ")"),
         f"- Screen: {', '.join(dict.fromkeys(s.screen['label'] for s in segs))}, "
         f"spoken language: {lang or 'n/a'}",
-        "- Images: `full` = whole screen, `zoom` = crop around the cursor. The red ring marks the "
-        "mouse cursor at the moment the sentence was spoken (where the user was pointing). "
-        "Coordinates are points from the top-left of the screen. A red frame or REC badge at the "
-        "screen edges, if visible, is the recording indicator; ignore it.",
     ]
     if gaps:
-        out.append("- Recording gaps (the recorder failed and was restarted; anything said then is missing): "
-                   + ", ".join(f"{fmt_dur(a - t0)}–{fmt_dur(b - t0)}" for a, b in gaps))
-    deliver = job.get("deliver") or deliver_mode()
-    if deliver["mode"] != "none":  # "none": the batch carries no word about branches, commits or pull requests
-        out.append(f"- Deliver: {deliver_label(deliver)} (the mode when this batch was sent; `deliver` in the event)")
+        info.append("- Recording gaps (the recorder failed and was restarted; anything said then is missing): "
+                    + ", ".join(f"{fmt_dur(a - t0)}–{fmt_dur(b - t0)}" for a, b in gaps))
     if job.get("recovered"):
-        out.append("- Recovered: recorded in an earlier visual-mode run that ended before this was sent "
-                   "(crash or quit). Cursor data was not kept, so there are no pointing frames.")
-    out += ["", "## Timeline", ""]
-    by_speech: dict[int, list] = {}
-    for m in rendered:
-        if m["speech"] is not None:
-            by_speech.setdefault(m["speech"], []).append(m)
-    entries = [(ts, "say", si) for si, (ts, _, _) in enumerate(speech)]
-    entries += [(m["t"], "other", m) for m in rendered if m["speech"] is None]
-    for t, kind, ref in sorted(entries, key=lambda e: e[0]):
-        if kind == "say":
-            out.append(f"- [{rel(t)}] SAID: \"{speech[ref][2]}\"")
-            for m in by_speech.get(ref, []):
-                out += img_lines(m)
-        else:
-            label = "END STATE (what the screen looks like now)" if ref["kind"] == "end" else "CLICK"
-            out.append(f"- [{rel(t)}] {label}")
-            out += img_lines(ref)
-    if not speech:
-        out += ["", "_No speech in this batch (sent manually)._"]
-    out += ["", "## Full transcript", "", " ".join(s[2] for s in speech) or "_(none)_", ""]
+        info.append("- Recovered: recorded in an earlier visual-mode run that ended before this was sent "
+                    "(crash or quit). Cursor data was not kept, so there are no pointing frames.")
+    deliver = job.get("deliver") or deliver_mode()
+    batch = {"no": no, "t0": t0, "t1": t1, "info": info, "deliver": deliver, "video_until": video_until,
+             "video_forever": KEEP_VIDEO and video_until is None and (d / "video.json").exists(),
+             "speech": speech, "moments": rendered}
     timeline = d / "timeline.md"
-    timeline.write_text("\n".join(out))
-    if KEEP_VIDEO:
-        for c in segs:
-            shutil.move(str(c.path), str(d / c.path.name))
+    timeline.write_text(timeline_md(batch))
+    (d / "batch.json").write_text(json.dumps(batch, ensure_ascii=False))
     shutil.rmtree(work, ignore_errors=True)
     if not KEEP_VIDEO:
         shutil.rmtree(d / "raw", ignore_errors=True)  # kept after an earlier failure; processed now
@@ -1724,8 +1981,111 @@ def process_batch(job: dict, d: Path) -> dict:
              "moments": len(rendered), "speech": preview[:200], "gaps": len(gaps), "t": now()}
     if deliver["mode"] != "none":
         event["deliver"] = deliver
+    if job.get("clipboard"):
+        event["clipboard"] = True  # sent with `send --clipboard`: for pasting into a chat, not for the watching agent
     emit(event)
     return event
+
+
+def area_pt(box: tuple | None, seg: Clip) -> list | None:
+    """A box in fractions of the frame as screen points from the top-left: [x0, y0, x1, y1]."""
+    if not box:
+        return None
+    fw, fh = seg.screen["frame"][2:]
+    return [round(box[0] * fw), round(box[1] * fh), round(box[2] * fw), round(box[3] * fh)]
+
+
+def area_text(area: list | None) -> str:
+    if not area:
+        return "somewhere on the screen"
+    return f"in the area ({area[0]}, {area[1]})–({area[2]}, {area[3]}) pt"
+
+
+def timeline_md(b: dict, refs=None, paste: bool = False) -> str:
+    """The timeline of a batch (batch.json) as Markdown. refs(img) gives the lines that point to a frame's images:
+    by default their paths; for pasting into a chat, the number of the frame in the contact sheet."""
+    no, t0 = b["no"], b["t0"]
+    rel = lambda t: fmt_dur(t - t0)  # noqa: E731
+    refs = refs or (lambda img: ([f"zoom: {img['zoom']}"] if img.get("zoom") else []) + [f"full: {img['full']}"])
+
+    def img_lines(m):
+        im = m["img"]
+        where = (f"cursor at ({im['pt'][0]}, {im['pt'][1]}) pt" if im["on_screen"]
+                 else "cursor on another screen" if im["pt"] else "cursor not recorded")
+        lines = [f"  - {m['kind']} @ {rel(m['t'])} · {where}"
+                 + (f" · rested {m['dwell']:.1f}s" if m["dwell"] else "")
+                 + (f" · app: {m['app']}" if m["app"] else "")
+                 + (f" · no visible change on screen within {AFTER_CLICK_WINDOW:g} s" if m.get("no_change") else "")]
+        lines += [f"    {r}" for r in refs(im)]
+        if m.get("after"):
+            a = m["after"]
+            what = "shown briefly, gone again soon after" if a["brief"] else "the state it settled in"
+            lines.append(f"    after @ {rel(a['t'])}, what the click changed {area_text(a['area'])} ({what}):")
+            lines += [f"      {r}" for r in refs(a["img"])]
+        return lines
+
+    out = [f"# visual-mode batch {no}", ""] + b["info"]
+    if paste:
+        out.append("- Images: one attached image with numbered frames. The red ring marks the mouse cursor at that "
+                   "moment (where I was pointing): \"this\" and \"here\" mean what is under the ring. Frames of a screen "
+                   "change show what changed. Coordinates are points from the top-left of the screen.")
+    else:
+        out.append("- Images: `full` = whole screen, `zoom` = crop around the cursor (for a screen change: around what "
+                   "changed). The red ring marks the mouse cursor at that moment (where the user was pointing). "
+                   "`after` = the screen once a click's result showed. Coordinates are points from the top-left of "
+                   "the screen. A red frame or REC badge at the screen edges, if visible, is the recording "
+                   "indicator; ignore it.")
+        if b.get("video_until") or b.get("video_forever"):
+            until = ("" if b.get("video_forever") else
+                     f", kept until {time.strftime('%H:%M on %b %d', time.localtime(b['video_until']))}")
+            out.append(f"- Closer look: `visual-mode frames {no} --at 0:12` (or `--at \"words that were said\"`) "
+                       f"renders more frames around a moment from the video{until}")
+        if b["deliver"]["mode"] != "none":  # "none": the batch carries no word about branches, commits or PRs
+            out.append(f"- Deliver: {deliver_label(b['deliver'])} (the mode when this batch was sent; "
+                       "`deliver` in the event)")
+    out += ["", "## Timeline", ""]
+    speech, moments = b["speech"], b["moments"]
+    by_speech: dict[int, list] = {}
+    for m in moments:
+        if m["speech"] is not None:
+            by_speech.setdefault(m["speech"], []).append(m)
+    entries = [(ts, "say", si) for si, (ts, _, _) in enumerate(speech)]
+    entries += [(m["t"], "other", m) for m in moments if m["speech"] is None]
+    labels = {"end": "END STATE (what the screen looks like now)", "click": "CLICK"}
+    for t, kind, ref in sorted(entries, key=lambda e: e[0]):
+        if kind == "say":
+            out.append(f"- [{rel(t)}] SAID: \"{speech[ref][2]}\"")
+            for m in by_speech.get(ref, []):
+                out += img_lines(m)
+        else:
+            if ref["kind"] == "change":
+                label = f"SCREEN CHANGED {area_text(ref['area'])}"
+            elif ref["kind"] == "flash":
+                label = (f"SHOWN BRIEFLY {area_text(ref['area'])}, gone again within about "
+                         f"{max(ref['lasted'], 0.2):.1f} s (a message? an error?)")
+            else:
+                label = labels.get(ref["kind"], ref["kind"].upper())
+            out.append(f"- [{rel(t)}] {label}")
+            out += img_lines(ref)
+    if not speech:
+        out += ["", "_No speech in this batch (sent manually)._"]
+    out += ["", "## Full transcript", "", " ".join(s[2] for s in speech) or "_(none)_", ""]
+    return "\n".join(out)
+
+
+def expire_videos() -> None:
+    """Delete the batch videos whose time is up (VISUAL_MODE_VIDEO_HOURS); frames and timelines stay."""
+    for vj in BATCHES.glob("*/video.json"):
+        try:
+            v = json.loads(vj.read_text())
+            if v.get("kept") and v.get("until") and now() > v["until"]:
+                for c in v["clips"]:
+                    (vj.parent / c["file"]).unlink(missing_ok=True)
+                v["kept"] = False
+                vj.write_text(json.dumps(v))
+                log("batch video deleted (time is up)", batch=vj.parent.name)
+        except Exception as e:  # noqa: BLE001
+            log_exc("deleting a batch video failed", e, file=str(vj))
 
 
 # --------------------------------------------------------------------------------------------
@@ -2042,7 +2402,7 @@ def api_handler(ctl, quit_soon):
                 if u.path == "/toggle":
                     return self.reply(ctl.toggle())
                 if u.path == "/send":
-                    return self.reply(ctl.send(manual=True))
+                    return self.reply(ctl.send(manual=True, clipboard=q.get("clipboard", ["0"])[0] == "1"))
                 if u.path == "/retry":
                     return self.reply(ctl.retry(int(q.get("batch", ["0"])[0])))
                 if u.path == "/auto":
@@ -2687,7 +3047,9 @@ def run_app() -> None:
                 if not any(wanted.values()):
                     return
                 self.hotkeys = HotKeys()
-            actions = {"record": lambda: self.onRec_(self.rec), "send": lambda: self.onSend_(self.send)}
+            actions = {"record": lambda: self.onRec_(self.rec), "send": lambda: self.onSend_(self.send),
+                       "copy": lambda: threading.Thread(target=ctl.send_to_clipboard, daemon=True,
+                                                        name="send-to-clipboard").start()}
             for action, text in wanted.items():
                 if self.hotkeys.texts.get(action, "") == text:
                     continue
@@ -3185,7 +3547,7 @@ KEY_CODES = {  # virtual key codes by position on a US keyboard
 }
 KEY_MODIFIERS = {"cmd": 0x100, "command": 0x100, "shift": 0x200, "alt": 0x800, "opt": 0x800, "option": 0x800,
                  "ctrl": 0x1000, "control": 0x1000}
-SHORTCUT_ACTIONS = ("record", "send")
+SHORTCUT_ACTIONS = ("record", "send", "copy")  # copy: send, then put the batch on the clipboard
 
 
 def parse_shortcut(text: str) -> tuple[int, int, str] | None:
@@ -3452,20 +3814,23 @@ def cmd_watch(once: bool = False) -> None:
               "the skill again", flush=True)
     while True:
         lines = READY.read_text().splitlines()
+        printed = False
         for line in lines[seen:]:
             try:
                 e = json.loads(line)
             except ValueError:
                 continue
             if e.get("error"):
+                printed = True
                 print(f"VISUAL-MODE ERROR batch {e.get('batch', '-')}: {e['error']}", flush=True)
-            elif e.get("timeline"):
+            elif e.get("timeline") and not e.get("clipboard"):  # a clipboard batch is pasted into a chat
+                printed = True
                 print(f"VISUAL-MODE BATCH {e['batch']} ready ({e['seconds']}s, {e['moments']} moments): "
                       f"{e['timeline']} :: \"{e['speech'][:160]}\"", flush=True)
         if len(lines) != seen:
             seen = len(lines)
             cursor.write_text(str(seen))
-            if once:
+            if once and printed:  # skipped batches and clipboard batches are not for the agent
                 return
         if time.time() - last_check > 5:
             # The Mac slept if this loop itself stood still: the widget did not refresh then either.
@@ -3497,6 +3862,228 @@ def cmd_watch(once: bool = False) -> None:
         time.sleep(0.5)
 
 
+# -- a closer look at a batch, and a batch on the clipboard ----------------------------------------------------
+
+def batch_dir(no: int | None = None) -> Path | None:
+    """The folder of batch no, or of the latest processed batch."""
+    if no is None:
+        done = sorted(BATCHES.glob("*/batch.json"))
+        return done[-1].parent if done else None
+    return next(iter(sorted(BATCHES.glob(f"{int(no):04d}-*"))), None)
+
+
+def fmt_tenths(sec: float) -> str:
+    sec = max(0.0, sec)
+    return f"{int(sec // 60)}:{sec % 60:04.1f}"
+
+
+def parse_time(text: str) -> float | None:
+    """0:12, 1:02.5 or 12 (seconds since the start of the batch)."""
+    m = re.fullmatch(r"(?:(\d+):)?(\d+(?:\.\d+)?)", text.strip())
+    return int(m.group(1) or 0) * 60 + float(m.group(2)) if m else None
+
+
+def find_said(speech: list, phrase: str) -> list:
+    """The sentences that contain phrase (best matches first when none contains it word for word)."""
+    words = lambda t: re.findall(r"\w+", t.lower())  # noqa: E731
+    want = words(phrase)
+    if not want:
+        return []
+    exact = [s for s in speech if " ".join(want) in " ".join(words(s[2]))]
+    if exact:
+        return exact
+    scored = sorted(((sum(w in words(s[2]) for w in want) / len(want), s) for s in speech), key=lambda x: -x[0])
+    return [s for score, s in scored if score >= 0.5]
+
+
+def cmd_frames(argv: list[str]) -> None:
+    """Frames in between, from the video a batch keeps: what the batch's moments do not show (a hover, an animation,
+    what happened between two frames)."""
+    usage = ("usage: visual-mode frames <batch> --at <0:12 | \"words that were said\"> | --from 0:10 --to 0:14 "
+             "[--count 8] [--full]")
+    args = argv[2:]
+    if not args or not args[0].isdigit():
+        sys.exit(usage)
+    no, opts, i = int(args[0]), {}, 1
+    while i < len(args):
+        if args[i] == "--full":
+            opts["full"] = True
+            i += 1
+        elif args[i] in ("--at", "--from", "--to", "--count") and i + 1 < len(args):
+            opts[args[i][2:]] = args[i + 1]
+            i += 2
+        else:
+            sys.exit(usage)
+    expire_videos()
+    d = batch_dir(no)
+    if not d:
+        sys.exit(f"there is no batch {no}")
+    vj = d / "video.json"
+    if not vj.exists():
+        sys.exit(f"batch {no} kept no video (VISUAL_MODE_VIDEO_HOURS=0, or recorded before visual-mode kept videos)")
+    v = json.loads(vj.read_text())
+    if not v.get("kept"):
+        sys.exit(f"the video of batch {no} was deleted when its time was up (VISUAL_MODE_VIDEO_HOURS, "
+                 f"{VIDEO_HOURS:g} h); its frames and timeline.md are still there")
+    job = json.loads((d / "job.json").read_text())
+    b = json.loads((d / "batch.json").read_text()) if (d / "batch.json").exists() else {}
+    t0, t1, samples, speech = job["t0"], job["t1"], job.get("samples") or [], b.get("speech") or []
+    clips = []
+    for c in v["clips"]:
+        clips.append(Clip(d / c["file"], c["screen"], "none", c["actual_start"], c["duration"], c["clip_from"],
+                          c["clip_to"], c.get("capture")))
+        clips[-1].lag = c.get("lag", 0.0)
+    note = ""
+    if "from" in opts or "to" in opts:
+        a, z = parse_time(opts.get("from", "0")), parse_time(opts.get("to", fmt_dur(t1 - t0)))
+        if a is None or z is None or z < a:
+            sys.exit(usage)
+        a, z = t0 + a, t0 + z
+    elif "at" in opts and parse_time(opts["at"]) is not None:
+        at = t0 + parse_time(opts["at"])
+        a, z = at - 2, at + 2
+    elif "at" in opts:
+        hits = find_said(speech, opts["at"])
+        if not hits:
+            sys.exit(f"nothing like {opts['at']!r} was said in batch {no}; give a time instead (--at 0:12)")
+        ts, te, text = hits[0]
+        a, z = ts - 0.5, te + 0.5
+        note = f" (while saying \"{text}\")"
+        if len(hits) > 1:
+            note += "; said again at " + ", ".join(fmt_dur(h[0] - t0) for h in hits[1:4])
+    else:
+        sys.exit(usage)
+    a, z = max(a, t0), min(z, t1)
+    if z <= a:
+        sys.exit(f"batch {no} runs from 0:00 to {fmt_dur(t1 - t0)}")
+    count = min(max(int(opts.get("count", 8)), 1), 24)
+    times = [a + (z - a) * k / (count - 1) for k in range(count)] if count > 1 else [(a + z) / 2]
+    out = d / "closer"
+    out.mkdir(exist_ok=True)
+    stamp = f"{fmt_tenths(a - t0)}-{fmt_tenths(z - t0)}".replace(":", "m")
+    print(f"batch {no}, {fmt_tenths(a - t0)} to {fmt_tenths(z - t0)}, {count} frames{note}")
+    tiles = []
+    for k, t in enumerate(times, 1):
+        c = cursor_at(samples, t)
+        img = render_frame(seg_for(clips, t), t, c and c[1], c and c[2], out / f"{stamp}-{k:02d}")
+        where = (f"cursor at ({img['pt'][0]}, {img['pt'][1]}) pt" if img["on_screen"]
+                 else "cursor on another screen" if img["pt"] else "cursor not recorded")
+        print(f"- {fmt_tenths(t - t0)} · {where}")
+        if img.get("zoom"):
+            print(f"    zoom: {img['zoom']}")
+        print(f"    full: {img['full']}")
+        tiles.append((img["full"] if opts.get("full") or not img.get("zoom") else img["zoom"], fmt_tenths(t - t0)))
+    sheet = make_sheet(tiles, out / f"{stamp}-sheet.jpg", cols=2 if len(tiles) > 1 else 1)
+    print(f"sheet: {sheet} (all {count} in one image, in time order, labelled with their time; "
+          f"{'full frames' if opts.get('full') else 'crops around the cursor'})")
+
+
+PASTE_TILES = 12  # frames in the image that `visual-mode copy` puts on the clipboard (4 rows of 3 stay legible)
+
+
+def copy_batch(no: int | None = None) -> str:
+    """Put a batch on the clipboard, for pasting into a chat (claude.ai, ChatGPT, Cursor, …): one image, a contact
+    sheet of its frames numbered #1, #2, …, and the timeline as text that refers to those numbers. One pasteboard
+    item with both, because browsers take only the first image of several items and drop the text next to files."""
+    if WINDOWS:
+        raise RuntimeError("copying to the clipboard works on macOS only for now")
+    d = batch_dir(no)
+    if not d or not (d / "batch.json").exists():
+        raise RuntimeError(f"batch {no} cannot be copied (processed before visual-mode could copy batches)"
+                           if d else "no batch to copy yet" if no is None else f"there is no batch {no}")
+    b = json.loads((d / "batch.json").read_text())
+    # the frames: when not all fit, what was said comes first, then screen changes and the results of clicks
+    cands = []
+    for m in b["moments"]:
+        spoken = m["speech"] is not None
+        prio = 0 if spoken else 1 if m["kind"] in ("change", "flash") else 2 if m["kind"] == "end" else 3
+        cands.append((prio, m["t"], m["img"]))
+        if m.get("after"):
+            cands.append((1 if spoken else 3, m["after"]["t"], m["after"]["img"]))
+    chosen, seen = [], set()
+    for prio, t, img in sorted(cands, key=lambda c: (c[0], c[1])):
+        if img["full"] not in seen and len(chosen) < PASTE_TILES:
+            seen.add(img["full"])
+            chosen.append((t, img))
+    chosen.sort(key=lambda c: c[0])
+    number = {img["full"]: k for k, (_, img) in enumerate(chosen, 1)}
+    tiles = [(img.get("zoom") or img["full"], f"#{k}  {fmt_dur(t - b['t0'])}") for k, (t, img) in enumerate(chosen, 1)]
+    left_out = len({c[2]["full"] for c in cands}) - len(chosen)
+
+    def refs(img):
+        return [f"see #{number[img['full']]} in the image"] if img["full"] in number else ["(not in the image)"]
+
+    text = ("Feedback on my screen, recorded with visual-mode: what I said, and where I pointed with the mouse while "
+            "saying it. Apply it to the app shown, and ask me if something is unclear.\n\n"
+            + timeline_md(b, refs=refs, paste=True))
+    if left_out:
+        text = text.replace("## Timeline", f"## Timeline\n\n({left_out} further frames are not in the image.)", 1)
+    sheet = make_sheet(tiles, d / "paste-sheet.png", cols=min(3, len(tiles))) if tiles else None
+    set_clipboard(text, sheet)
+    (d / "paste.md").write_text(text)
+    if not tiles:
+        return "the timeline as text"
+    return f"{len(tiles)} frame{'' if len(tiles) == 1 else 's'} in one image, and the timeline as text"
+
+
+def set_clipboard(text: str, image: Path | None) -> None:
+    from AppKit import NSPasteboard, NSPasteboardItem
+    from Foundation import NSData
+
+    item = NSPasteboardItem.alloc().init()
+    if image:
+        data = image.read_bytes()
+        item.setData_forType_(NSData.dataWithBytes_length_(data, len(data)), "public.png")
+    item.setString_forType_(text, "public.utf8-plain-text")
+    pb = NSPasteboard.generalPasteboard()
+    pb.clearContents()
+    if not pb.writeObjects_([item]):
+        raise RuntimeError("the clipboard did not take the batch")
+
+
+def wait_for_batch(no: int, since: int, timeout: float = 900) -> dict | None:
+    """The event of batch no (ready, skipped or failed) in ready.jsonl after line since, or None on timeout."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        lines = READY.read_text().splitlines() if READY.exists() else []
+        for line in lines[since:]:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("batch") == no and (e.get("timeline") or e.get("error") or e.get("skipped")):
+                return e
+        time.sleep(0.3)
+    return None
+
+
+def cmd_copy(no: int | None) -> None:
+    try:
+        what = copy_batch(no)
+    except RuntimeError as e:
+        sys.exit(str(e))
+    d = batch_dir(no)
+    print(f"Batch {int(d.name.split('-')[0])} is on the clipboard ({what}): paste it into your chat with ⌘V. "
+          f"The same text is in {d / 'paste.md'}")
+
+
+def cmd_send_clipboard() -> None:
+    since = len(READY.read_text().splitlines()) if READY.exists() else 0
+    r = api("POST", "/send?clipboard=1")
+    if not r.get("ok"):
+        sys.exit(f"nothing sent: {r.get('error')}")
+    no = r["batch"]
+    print(f"Batch {no}: processing…", flush=True)
+    e = wait_for_batch(no, since)
+    if e is None:
+        sys.exit(f"batch {no} is not ready after 15 min; copy it later with: visual-mode copy {no}")
+    if e.get("error"):
+        sys.exit(f"batch {no} failed: {e['error']}")
+    if e.get("skipped"):
+        sys.exit(f"batch {no} was skipped: {e['skipped']}")
+    cmd_copy(no)
+
+
 def main(argv: list[str]) -> None:
     cmd = argv[1] if len(argv) > 1 else "help"
     try:
@@ -3510,6 +4097,14 @@ def main(argv: list[str]) -> None:
             return cmd_watch(once="--once" in argv)
         if cmd == "skill":
             return cmd_skill(argv)
+        if cmd == "frames":
+            return cmd_frames(argv)
+        if cmd == "copy":
+            if len(argv) > 2 and not argv[2].isdigit():
+                sys.exit("usage: visual-mode copy [batch number]   (the latest batch without a number)")
+            return cmd_copy(int(argv[2]) if len(argv) > 2 else None)
+        if cmd == "send" and "--clipboard" in argv:
+            return cmd_send_clipboard()
         cmd = {"pause": "stop", "resume": "start"}.get(cmd, cmd)
         if cmd in ("start", "stop", "toggle", "send", "discard"):
             r = api("POST", f"/{cmd}")
@@ -3552,14 +4147,15 @@ def main(argv: list[str]) -> None:
         elif cmd == "shortcut":
             if len(argv) > 2:
                 if argv[2] not in SHORTCUT_ACTIONS or len(argv) < 4:
-                    sys.exit("usage: visual-mode shortcut [record | send <keys, e.g. ctrl+alt+r | off>]")
+                    sys.exit("usage: visual-mode shortcut [record | send | copy <keys, e.g. ctrl+alt+r | off>]")
                 try:
                     parsed = parse_shortcut("+".join(argv[3:]))
                 except ValueError as e:
                     sys.exit(str(e))
                 set_config(f"shortcut_{argv[2]}", parsed[2] if parsed else "")
             for a in SHORTCUT_ACTIONS:
-                print(f"{'record / pause' if a == 'record' else 'send':15} {shortcut_setting(a) or 'no shortcut'}")
+                label = {"record": "record / pause", "send": "send", "copy": "send to clipboard"}[a]
+                print(f"{label:18} {shortcut_setting(a) or 'no shortcut'}")
             return
         elif cmd == "audio":
             arg = " ".join(argv[2:]).strip()

@@ -60,9 +60,21 @@ with a `timeline.md`:
   can be set)
 - **where you pointed while you said it**: for each sentence, the moment the cursor rested or clicked,
   as a zoomed crop and a full-screen frame with a red ring around the cursor
+- **what the screen did**: for each click, a frame of what it changed (or a note that nothing changed); pages
+  that loaded, dialogs that opened, and messages that were shown only briefly, cropped to the area that changed
 - **clicks** in between (navigation context) and an **end state** frame
 
+When the frames do not show enough (a hover, an animation), your agent takes a closer look:
+`visual-mode frames <n> --at 0:12` or `--at "words you said"` renders more frames from the batch's video.
+
 Your agent watches for new batches, reads them, and changes the code of whatever you were showing.
+
+## Paste into a chat
+
+No coding agent with a shell at hand? `visual-mode send --clipboard` sends the batch and puts it on the
+clipboard instead of handing it to your agent: one image with the numbered frames, and the timeline as text that
+refers to them. Paste it into claude.ai, ChatGPT, Cursor or any other chat with ⌘V. `visual-mode copy [n]` copies
+an earlier batch, and `visual-mode shortcut copy ctrl+alt+c` gives it a key.
 
 ## Three ways to work with it
 
@@ -82,10 +94,12 @@ batch processing, and uncaught errors with tracebacks. When a batch does not arr
 
 ## Privacy
 
-Everything runs locally; transcription uses a local whisper model. Raw video is deleted after each
-batch is processed, but batch folders in `~/.visual-mode/batches` (frames and transcripts) stay until
-you delete them, and they contain whatever was on screen. Whatever your agent reads from a batch is sent
-to its model provider like any other file it reads.
+Everything runs locally; transcription uses a local whisper model. The video of each batch is kept for
+24 hours without sound, so that your agent can take a closer look, and is deleted then
+(`VISUAL_MODE_VIDEO_HOURS=0` deletes it right away). Batch folders in `~/.visual-mode/batches` (frames and
+transcripts) stay until you delete them, and they contain whatever was on screen. Whatever your agent reads
+from a batch is sent to its model provider like any other file it reads, and a batch pasted into a chat goes
+to that chat's provider.
 
 ## Reference
 

@@ -36,6 +36,12 @@ out of the recording.
 visual-mode launch                  start the widget in the background
 visual-mode start | stop            record / pause   (aliases: resume | pause)
 visual-mode send                    send the current batch
+visual-mode send --clipboard        send it, and put it on the clipboard instead of handing it to the agent (see
+                                Paste into a chat)
+visual-mode copy [n]                put batch n (default: the latest) on the clipboard
+visual-mode frames <n> --at <0:12 | "words said"> | --from 0:10 --to 0:14  [--count 8] [--full]
+                                a closer look: more frames around a moment of batch n, from its video (see
+                                A closer look)
 visual-mode retry <n>               process a failed batch again from the raw video it kept
 visual-mode languages [en,de|auto]  show or set the spoken languages (default en,de)
 visual-mode audio [<name>|default|none]  show or pick the microphone (part of a name is enough)
@@ -49,8 +55,8 @@ visual-mode screen <n|name|none>    pick the recorded display (none = recording 
 visual-mode note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
 visual-mode ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, else grey)
 visual-mode compact [on|off|toggle] make the widget small: only the timer and the three buttons
-visual-mode shortcut [record|send <keys|off>]  system-wide shortcuts for record/pause and send,
-                                e.g. visual-mode shortcut record ctrl+alt+r
+visual-mode shortcut [record|send|copy <keys|off>]  system-wide shortcuts for record/pause, send and
+                                send to clipboard, e.g. visual-mode shortcut record ctrl+alt+r
 visual-mode workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
 visual-mode say "<text>"            show a message in the widget (used by the agent)
 visual-mode status                  JSON state, including unsent time and history
@@ -67,11 +73,13 @@ processes only).
 
 ## Keyboard shortcuts
 
-Record/pause and send can have system-wide shortcuts, so you never have to reach for the widget:
+Record/pause, send and send to clipboard can have system-wide shortcuts, so you never have to reach for the
+widget:
 
 ```sh
 visual-mode shortcut record ctrl+alt+r
 visual-mode shortcut send ctrl+alt+s
+visual-mode shortcut copy ctrl+alt+c   # send, and put the batch on the clipboard
 visual-mode shortcut            # show them; "off" removes one
 ```
 
@@ -96,6 +104,51 @@ An agent without skill support can read `visual-mode skill show` and follow it.
 The agent launches the widget, follows `visual-mode watch`, reads each `timeline.md` and its images,
 makes the changes, and reports back in the widget with `visual-mode say`.
 
+## What the screen did
+
+Besides the moments you pointed at, a batch shows what the screen did by itself. visual-mode compares the
+frames of the video (with the mouse cursor masked out) and finds every burst of change:
+
+- **after a click**: a frame of what the click changed, cropped to that area, or the note *no visible change
+  on screen within 1.5 s*, because a button that does nothing can be the bug you mean
+- **SCREEN CHANGED**: a page that loaded, a dialog that opened, a scroll, when it did not follow a click
+- **SHOWN BRIEFLY**: something that was gone again soon, such as a toast or an error message
+
+Screen changes take at most a third of a batch's 24 moments; what you said comes first. They are not detected
+with the AVFoundation fallback capture, because the widget and its timer are in that picture.
+
+The video's timing is checked against the mouse cursor: a chunk's start time is estimated from when its file
+was written, so the picture tends to run about 0.8 s behind the cursor data. visual-mode measures that lag for
+each batch (where the cursor drawn in the video matches the recorded cursor positions best) and takes the
+frames at the right moment, so the red ring sits on the cursor.
+
+## A closer look
+
+Each batch keeps its video for 24 hours, without sound (`VISUAL_MODE_VIDEO_HOURS`), and is deleted then. When
+the frames do not show enough (a hover state, an animation, a moment between two frames), the agent renders more:
+
+```sh
+visual-mode frames 12 --at 0:14                  # 8 frames from 0:12 to 0:16
+visual-mode frames 12 --at "the save button"     # around the sentence in which this was said
+visual-mode frames 12 --from 0:10 --to 0:20 --count 12 --full
+```
+
+It prints each frame (a crop around the cursor and the full screen) and one sheet with all of them, labelled
+with their time, in the batch's `closer` folder.
+
+## Paste into a chat
+
+`visual-mode send --clipboard` sends the batch like Send, waits until it is processed, and puts it on the
+clipboard instead of handing it to the agent: one image (a contact sheet with up to 12 numbered frames:
+what you said first, then screen changes and what clicks changed) and the timeline as text that refers to the
+frame numbers. Paste it into a chat (claude.ai, ChatGPT, Cursor, …) with ⌘V. The watching agent does not see
+these batches. `visual-mode copy [n]` copies an earlier batch (the latest without a number), and
+`visual-mode shortcut copy <keys>` makes it one key press. The text is also saved as `paste.md` in the batch
+folder.
+
+Both go onto the clipboard as one item, because browsers take only the first image when there are several,
+and drop the text when files are pasted. macOS only for now.
+
 ## Configuration
 
 | Variable | Default |
@@ -105,7 +158,8 @@ makes the changes, and reports back in the widget with `visual-mode say`.
 | `VISUAL_MODE_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin` |
 | `VISUAL_MODE_FPS` | `5` |
 | `VISUAL_MODE_MAX_MOMENTS` | `24` frames per batch |
-| `VISUAL_MODE_KEEP_VIDEO` | unset; `1` keeps the raw video of each batch |
+| `VISUAL_MODE_VIDEO_HOURS` | `24`: how long a batch keeps its video (without sound) for `visual-mode frames`; `0` = not at all |
+| `VISUAL_MODE_KEEP_VIDEO` | unset; `1` keeps the video of each batch with sound, for good |
 | `VISUAL_MODE_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `visual-mode languages en,de` (or `auto`) |
 | `VISUAL_MODE_HOME` | `~/.visual-mode` |
 | `VISUAL_MODE_SHOW_IN_CAPTURES` | unset; `1` lets other screen recorders see the frame and badges (to film a demo) |

@@ -12,6 +12,12 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 - for each sentence: where the cursor rested or clicked while it was said, as a `zoom` crop and a `full` frame,
   both with a red ring around the cursor tip
 - standalone `CLICK`s (navigation context) and an `END STATE` frame (how the screen looks at the end of the batch)
+- for each click, an `after` frame with what the click changed, or `no visible change on screen within 1.5 s`
+  (a click that did nothing can be the bug the user means)
+- `SCREEN CHANGED` (a page loaded, a dialog opened) and `SHOWN BRIEFLY` (a message or error that was gone
+  again soon) entries, with the area that changed; their `zoom` is a crop around that area
+- a `Closer look` line: the video stays for 24 h (without sound), and `visual-mode frames` renders more
+  frames from it
 
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,
 Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can do, both ways are given.
@@ -60,6 +66,11 @@ visual-mode compact on | off  # widget small (timer and the three buttons only) 
 visual-mode shortcut [record | send <keys | off>]  # system-wide shortcuts, e.g. shortcut record ctrl+alt+r
 visual-mode ring on | off     # a ring around the mouse cursor on screen, red while recording, else grey (also the cursor button)
 visual-mode auto 60 | off     # periodic sending
+visual-mode frames <n> --at 0:12 | --at "words said" | --from 0:10 --to 0:14  [--count 8] [--full]
+                          # a closer look: more frames around a moment of batch n, from its video; prints
+                          #   their paths and one sheet image with all of them (read that first)
+visual-mode send --clipboard  # for the user, not for you: the batch goes to the clipboard to paste into a chat
+visual-mode copy [n]          # put batch n (default: latest) on the clipboard the same way
 visual-mode say "text"        # show a short status line from you in the widget
 visual-mode watch [--once]    # one line per ready batch or error; --once ends after the next one
 visual-mode skill             # is this skill installed and current? (exit status 0 = yes)
@@ -92,6 +103,12 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
    - `visual-mode say "Batch n: reading"`
    - Read `timeline.md`. Read the `zoom` image of every SAID moment (that is what the user pointed at) and
      the `full` images when you need the context of the page. Read the END STATE frame to know the current state.
+     Read the `after` frames and the SCREEN CHANGED / SHOWN BRIEFLY entries when the user talks about what
+     happens (a click, a dialog, an error, an animation).
+   - When the frames do not show what the user means (a hover state, an animation, a message between two
+     frames, a moment without a frame), take a closer look: `visual-mode frames <n> --at 0:12` or
+     `--at "words they said"` (a quoted phrase from the transcript). Read the printed sheet first, then single
+     frames if needed. It works while the batch's video is kept (24 h by default).
    - Decide first what kind of batch it is:
      - **Change request**: concrete remarks about what is on screen ("align this", "show the icon here",
        "render this as Markdown"). Go on with the steps below.
@@ -180,7 +197,10 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
   recovered batch on the next start (no cursor data, so no pointing frames).
 - Auto-sent batches without speech are skipped; a manual Send always produces a batch.
 - A batch shows at most 24 moments (`VISUAL_MODE_MAX_MOMENTS`): one per sentence first, then further moments of
-  sentences, then clicks without speech. A double or triple click is one moment.
+  sentences, then screen changes (at most a third), then clicks without speech. A double or triple click is one
+  moment. `after` frames come on top. Anything left out can still be seen with `visual-mode frames`.
+- Batches sent with `visual-mode send --clipboard` (or the copy shortcut) go to the user's clipboard for a chat;
+  `watch` does not show them to you.
 - The widget shows the unsent recorded time (frozen while paused) and a SENT history of the last
   4 batches (time, number, length, auto/manual, processing / → agent / skipped / failed).
   `visual-mode status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
@@ -192,7 +212,9 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
   and keeps what was recorded so far in the batch. While recording, that display gets a pulsing red frame and a
   "● REC" badge, and the widget gets a red border; other displays show "Not recorded".
 - Config via env vars: `VISUAL_MODE_LANGUAGES` (default `en,de`; or `visual-mode languages`), `VISUAL_MODE_LANG` (one fixed language), `VISUAL_MODE_AUDIO` (mic name or `none`,
-  default system input), `VISUAL_MODE_FPS` (5), `VISUAL_MODE_KEEP_VIDEO=1`, `VISUAL_MODE_WHISPER_MODEL`.
+  default system input), `VISUAL_MODE_FPS` (5), `VISUAL_MODE_VIDEO_HOURS` (24: how long a batch keeps its video,
+  without sound, for `frames`; 0 = not at all), `VISUAL_MODE_KEEP_VIDEO=1` (keep it with sound, for good),
+  `VISUAL_MODE_WHISPER_MODEL`.
 - `visual-mode status` shows `capture`: `sck` leaves visual-mode's widget, frame and badges out of the video;
   `avfoundation` (fallback, see `capture_problem`) records them, so ignore them in the frames then.
 - The widget shows a banner (and `visual-mode status` lists `permission_problems`) when Screen
@@ -204,5 +226,5 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 - Debugging: every action (widget clicks, CLI/API calls, recorder start/stop with pid, exit code and
   file size, sends, batch processing, uncaught errors with tracebacks) is logged to
   `~/.visual-mode/visual-mode.log` (rotated to `.log.1` at 5 MB). Read it first when a batch does not arrive.
-- Data lives in `~/.visual-mode`; raw video is deleted after each batch is processed. Batches (frames and
-  transcripts) stay until deleted; they can contain whatever was on screen.
+- Data lives in `~/.visual-mode`. Each batch keeps its video without sound for 24 h, then it is deleted.
+  Batches (frames and transcripts) stay until deleted; they can contain whatever was on screen.
