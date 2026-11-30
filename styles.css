@@ -136,6 +136,15 @@ pre .s { color: #ffb3a8; }
   font: 500 13px/1 var(--mono); color: var(--soft); background: transparent; border: 1px solid var(--line);
 }
 .copy:hover { color: #fff; border-color: rgba(255, 255, 255, .4); }
+.tablist { display: flex; gap: 2px; padding: 6px 96px 0 10px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tablist button {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 12px 12px; margin-bottom: -1px; cursor: pointer; white-space: nowrap;
+  font: 500 14px/1 var(--mono); color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent;
+}
+.tablist button svg { width: 16px; height: 16px; flex: none; }
+.tablist button:hover { color: var(--soft); }
+.tablist button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.tablist button:focus-visible { outline: 2px solid var(--ring); outline-offset: -4px; border-radius: 8px; }
 
 .foot { margin-top: clamp(72px, 10vw, 140px); padding-block: 34px 56px; border-top: 1px solid var(--line); display: grid; gap: 14px; font-size: 15px; color: var(--muted); }
 .foot p { max-width: 60em; }
@@ -157,4 +166,7 @@ pre .s { color: #ffb3a8; }
   .steps p { grid-column: 1 / -1; margin-top: 14px; }
   .cmd pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-bottom: 14px; }
   .cmd .copy { position: static; display: block; margin: 0 22px 20px; }
+  .tablist { padding-right: 10px; }
+  /* icons only, except the selected tab; the names stay readable for screen readers */
+  .tablist button:not([aria-selected="true"]) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
