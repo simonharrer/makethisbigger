@@ -6,8 +6,8 @@
 
 [![“Make this bigger.” Visual mode for Claude Code: talk and point at your screen, and Claude changes the code.](media/keyvisual.png)](https://visual-mode.com)
 
-**Show Claude what you mean.** Talk while pointing at your screen with the mouse, and /visual turns it
-into batches your coding agent can act on. You start it by typing `/visual` in your agent.
+**Show Claude what you mean.** Talk while pointing at anything on your screen with the mouse: /visual
+captures the whole screen, not just a browser tab, and turns it into batches your coding agent can act on. You start it by typing `/visual` in your agent.
 
 [![A real session: talking and pointing at the example app; afterwards the agent's four changes and its pull request](media/visual-mode-real-session.gif)](https://visual-mode.com/assets/real-session.mp4)
 
@@ -126,8 +126,13 @@ python3 -m http.server 8770 --bind 127.0.0.1 --directory example   # then open h
 
 ## How it works
 
-The widget records the screen you pick, your microphone, and the mouse cursor. Every batch becomes a folder
-with a `timeline.md`:
+The widget records the screen you pick, your microphone, and the mouse cursor. That is the whole display, not a
+browser tab, so it works with anything on it: an application you are coding for the browser, an architecture
+diagram, an article you are drafting in Word, a slideshow you are building in Keynote. You can switch between
+windows as you go. Your agent changes what lies behind it in the folder it runs in (the app's code, the diagram's
+source, the article and the slideshow), so start it there.
+
+Every batch becomes a folder with a `timeline.md`:
 
 - **what you said**, transcribed locally with whisper.cpp (English and German by default; other languages
   can be set)

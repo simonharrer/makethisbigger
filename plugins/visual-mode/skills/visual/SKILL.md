@@ -38,7 +38,7 @@ session: its lines arrive as notifications by themselves. Then do not arm a watc
 `/visual` (or "start visual mode") with nothing else means: start the tool now, without asking back.
 
 1. `visual-mode skill` (next section; update the skill if it says so).
-2. `visual-mode launch`, run from the repository of the app the user is working on. The widget appears.
+2. `visual-mode launch`, run from the repository (or folder) of what the user is working on. The widget appears.
 3. Follow `visual-mode watch` as described under "Feedback loop" (with the plugin, its monitor already does).
 4. Tell the user in one line: press Record, talk while pointing, press Implement.
 
@@ -145,13 +145,16 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
        `visual-mode say "Batch n: question in terminal"`. Act when the user answers; one answer can start several
        PRs (in the `pr` mode, one fork per PR).
      A batch can be both: deliver the concrete remarks, and ask about the rest in the same message.
-   - Map what was said + pointed at to concrete changes in the code of the app being shown
-     (the `app:` field and the full frame tell you which app/page). Deictic words ("this", "here", "das hier")
+   - Map what was said + pointed at to concrete changes in what lies behind it, in the folder you run in
+     (the `app:` field and the full frame tell you which app/page). The recording is the whole screen, so that can
+     be any app: a web app being built (change its code), an architecture diagram (its source), an article in
+     Word or a slideshow in Keynote (the file), or data a program shows, such as a message in a broker's UI or
+     an API response (the code that produces it). Deictic words ("this", "here", "das hier")
      refer to the element under the red ring at that moment.
    - Make the changes. Keep each batch's changes focused on what was said; do not refactor around it.
    - Deliver them as the batch says: the `Deliver:` line in `timeline.md` (and `deliver` in the event) is the
      mode when the batch was sent; the user picks it in the widget's Deliver picker or with
-     `visual-mode deliver pr | main | branch <name or #PR> | none`. In the repository of the app being shown:
+     `visual-mode deliver pr | main | branch <name or #PR> | none`. In the repository of what is shown:
      - **New PR per batch** (`pr`, default): **one pull request per batch**. This overrides a repository's
        habit of committing small fixes straight to main.
        1. Before editing: check `git status`. Changes that are not yours from an earlier batch: stop and
