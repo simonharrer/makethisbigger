@@ -32,7 +32,7 @@ A typed prompt has to describe the place in words, and voice mode only saves the
 
 ### Does my recording leave my computer?
 
-Speech is transcribed on your Mac with whisper.cpp, in English and German by default; no transcription service is involved. The raw video is deleted once a batch is processed. The batches, with transcript and frames, stay in ~/.visual-mode until you delete them. What your coding agent reads from a batch is sent to its model provider, like any other file it reads.
+Speech is transcribed on your Mac with whisper.cpp, in English and German by default; no transcription service is involved. The video of a batch is kept for 24 hours without sound, so that your agent can take a closer look at a moment, and is deleted then. The batches, with transcript and frames, stay in ~/.visual-mode until you delete them. What your coding agent reads from a batch is sent to its model provider, like any other file it reads.
 
 ### Which platforms does it run on?
 
