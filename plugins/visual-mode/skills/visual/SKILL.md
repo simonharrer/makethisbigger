@@ -236,7 +236,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 - The recorded screen is picked with the widget's display button (left of the gear), or with `visual-mode screens` /
   `visual-mode screen <n|name|none>` (default: the last pick, else the display the widget starts on).
   "No screen" disables recording (and pauses a running one). While the app runs and is not
-  recording, the selected display shows a grey "Ready" frame (orange "Paused" while something recorded is not sent yet). Picking a screen flashes
+  recording, the selected display shows a grey "Ready" frame (orange frame and "Paused" badge while something recorded is not sent yet). Picking a screen flashes
   "This screen will be recorded" on it for 2s; while recording, switching moves the recording at once
   and keeps what was recorded so far in the batch. While recording, that display gets a pulsing red frame and a
   "● REC" badge, and the widget gets a red border; other displays show "Not recorded".

@@ -2612,7 +2612,7 @@ def run_app() -> None:
                 text, bg, size = ("●  REC    This screen is being recorded  ·  screen + microphone + cursor",
                                   red, 15)
             elif mode == "paused":
-                text, bg, size = "⏸  Paused  ·  Resume records this screen", dark_grey, 12
+                text, bg, size = "⏸  Paused  ·  Resume records this screen", K.NSColor.systemOrangeColor(), 12
             else:
                 text, bg, size = ("Ready  ·  press Rec to record this screen", dark_grey,
                                   15 if mode == "flash" else 12)

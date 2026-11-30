@@ -42,7 +42,7 @@ applies at once and is remembered in `~/.visual-mode/config.json`.
 While the app runs, the selected display shows a grey frame with a **Ready** badge, so you always
 know which screen Rec will record. While recording, it turns into a pulsing red frame with a
 **● REC** badge, and other displays show **Not recorded**. Paused with something not sent yet, the frame
-is orange, like the widget's timer. The frames are click-through and kept
+and its **Paused** badge are orange, like the widget's timer. The frames are click-through and kept
 out of the recording.
 
 ## CLI
