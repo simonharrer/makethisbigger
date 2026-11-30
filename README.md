@@ -60,6 +60,18 @@ not have to keep a watch running itself. It does not install the tool: run the i
   then restart Claude Code or run `/reload-plugins`.
 - **Remove:** `claude plugin uninstall visual-mode@visual-mode`.
 
+### Codex
+
+Codex reads the same plugin from this repository:
+
+```sh
+codex plugin marketplace add simonharrer/visual-mode
+codex plugin add visual-mode@visual-mode
+```
+
+Codex has no monitors either, so the agent follows the batches with `visual-mode watch --once`. Without the
+plugin, Codex reads the skill from `~/.agents/skills`, where the installer puts it.
+
 ### GitHub Copilot
 
 The same repository is a plugin for GitHub Copilot too: Copilot reads its Claude Code plugin manifest and the

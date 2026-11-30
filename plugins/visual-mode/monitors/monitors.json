@@ -1,0 +1,8 @@
+[
+  {
+    "name": "visual-mode-batches",
+    "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/watch.sh\"",
+    "description": "visual-mode batches",
+    "when": "on-skill-invoke:visual"
+  }
+]

@@ -3953,7 +3953,7 @@ class HotKeys:
 
 
 # -- the agent skill: SKILL.md tells a coding agent how to work with visual-mode ---------------------
-SKILL_SOURCE = Path(os.path.realpath(__file__)).parent / "skills" / "visual" / "SKILL.md"
+SKILL_SOURCE = Path(os.path.realpath(__file__)).parent / "plugins" / "visual-mode" / "skills" / "visual" / "SKILL.md"
 SKILL_HOMES = {  # where coding agents read personal skills from
     "claude": (Path.home() / ".claude" / "skills", "Claude Code", (".claude",)),
     "agents": (Path.home() / ".agents" / "skills", "Codex, Gemini CLI, opencode and others (~/.agents/skills)",

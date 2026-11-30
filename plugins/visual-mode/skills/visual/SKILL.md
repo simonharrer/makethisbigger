@@ -26,7 +26,7 @@ Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can
 Plugin folder: `${CLAUDE_PLUGIN_ROOT}`
 
 If you are Claude Code and the plugin folder above is a real path, you loaded this skill from the **visual-mode
-plugin**. (Other agents that load the same plugin, such as GitHub Copilot, have no monitors: for them the steps
+plugin**. (Other agents that load the same plugin, such as Codex and GitHub Copilot, have no monitors: for them the steps
 under "Feedback loop" apply.) Its
 monitor ("visual-mode batches") started with this skill and follows `visual-mode watch --follow` for the whole
 session: its lines arrive as notifications by themselves. Then do not arm a watch of your own (no Monitor, no

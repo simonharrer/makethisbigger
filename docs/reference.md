@@ -124,7 +124,10 @@ session that was already open needs `/reload-plugins`. Updates: `visual-mode ski
 `claude plugin update visual-mode@visual-mode`. The plugin needs the `visual-mode` command from the installer:
 it does not bring the recorder, ffmpeg or the speech model itself. Monitors don't start in `claude -p`.
 
-**GitHub Copilot** loads the same plugin: Copilot reads `.claude-plugin/` and `skills/`. In the Copilot CLI:
+**Codex** loads the same plugin: `codex plugin marketplace add simonharrer/visual-mode`, then
+`codex plugin add visual-mode@visual-mode`. Without it, Codex reads the skill from `~/.agents/skills`.
+
+**GitHub Copilot** loads the same plugin: Copilot reads the marketplace in `.claude-plugin/` and the plugin in `plugins/visual-mode/`. In the Copilot CLI:
 `copilot plugin marketplace add simonharrer/visual-mode`, then `copilot plugin install visual-mode@visual-mode`.
 In VS Code: **Chat: Install Plugin from Source** with `simonharrer/visual-mode` (agent plugins enabled). Copilot
 has no monitors: the skill tells it to run `visual-mode watch --once` in the background and to start it again

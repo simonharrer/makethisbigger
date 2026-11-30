@@ -1,8 +1,0 @@
-[
-  {
-    "name": "visual-mode-batches",
-    "command": "if command -v visual-mode >/dev/null 2>&1; then exec visual-mode watch --follow; elif [ -x \"$HOME/.local/bin/visual-mode\" ]; then exec \"$HOME/.local/bin/visual-mode\" watch --follow; else echo 'VISUAL-MODE ERROR the visual-mode command is not installed: curl -fsSL https://visual-mode.com/install.sh | sh'; fi",
-    "description": "visual-mode batches",
-    "when": "on-skill-invoke:visual"
-  }
-]

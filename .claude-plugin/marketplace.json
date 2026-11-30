@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "visual-mode",
-      "source": "./",
+      "source": "./plugins/visual-mode",
       "description": "Visual mode for Claude Code: talk and point at your screen, and Claude changes the code (macOS)",
       "category": "productivity"
     }
