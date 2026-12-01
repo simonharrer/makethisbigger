@@ -2295,6 +2295,7 @@ CHANGE_SIZE = (320, 180)  # frames are compared at this size, in grey levels
 CHANGE_MIN = 0.004  # a screen change gets a frame of its own when this share of the screen changed (0.4 %)
 AFTER_CLICK_MIN = 0.0005  # the smallest visible result of a click (0.05 %; the mouse cursor is masked out)
 AFTER_CLICK_WINDOW = 1.5  # a click's result starts within this many seconds
+FRAME_WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))  # frames rendered at once (the recorder keeps running)
 QUIET = 1.0  # a change is over when nothing moved for this long
 MAX_CHANGE = 3.0  # a change that goes on longer (an animation, a video) is cut into pieces this long
 
@@ -2710,9 +2711,11 @@ def process_batch(job: dict, d: Path) -> dict:
     if end:
         moments.append(dict(t=end_t, x=end[1], y=end[2], kind="end", speech=None, dwell=0))
 
-    # 3. frames (reuse a frame when two moments are basically the same picture)
+    # 3. frames (reuse a frame when two moments are basically the same picture): first which frames are needed,
+    # then all of them at once, FRAME_WORKERS at a time (each is an ffmpeg run and a large image to draw on)
     rendered: list[dict] = []
     afters: dict[int, dict] = {}  # a click listed under two sentences has one after frame
+    wanted: dict[str, tuple] = {}  # frame name -> what render_frame gets
     for k, m in enumerate(moments, 1):
         twin = next((r for r in rendered if abs(r["t"] - m["t"]) < 0.8 and r["kind"] not in ("change", "flash")
                      and m["kind"] not in ("change", "flash", "end")
@@ -2720,8 +2723,8 @@ def process_batch(job: dict, d: Path) -> dict:
         if twin:
             m["img"] = twin["img"]
         else:
-            m["img"] = render_frame(seg_for(segs, m["t"]), m["t"], m["x"], m["y"], frames / f"m{k:02d}",
-                                    region=m.get("region"))
+            m["img"] = f"m{k:02d}"
+            wanted[m["img"]] = (seg_for(segs, m["t"]), m["t"], m["x"], m["y"], m.get("region"))
         m["app"] = app_at(apps, m["t"])
         if m.get("after"):
             b = m["after"]
@@ -2730,11 +2733,19 @@ def process_batch(job: dict, d: Path) -> dict:
                 at = b["peak_t"] if brief else b["t"]
                 c = cursor_at(samples, at)
                 box = b["peak_box"] if brief else b["box"]
-                afters[id(b)] = dict(t=at, brief=brief, area=area_pt(box, seg_for(segs, at)),
-                                     img=render_frame(seg_for(segs, at), at, c and c[1], c and c[2],
-                                                      frames / f"m{k:02d}a", region=box))
+                afters[id(b)] = dict(t=at, brief=brief, area=area_pt(box, seg_for(segs, at)), img=f"m{k:02d}a")
+                wanted[f"m{k:02d}a"] = (seg_for(segs, at), at, c and c[1], c and c[2], box)
             m["after"] = afters[id(b)]
         rendered.append(m)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=FRAME_WORKERS) as pool:
+        images = dict(zip(wanted, pool.map(lambda name: render_frame(*wanted[name][:4], frames / name,
+                                                                     region=wanted[name][4]), wanted)))
+    for m in rendered:
+        if isinstance(m["img"], str):  # the name of its frame (a twin names the frame of the moment it repeats)
+            m["img"] = images[m["img"]]
+    for a in afters.values():
+        a["img"] = images[a["img"]]
 
     # 4. the video with its sound, kept for a closer look (`visual-mode frames`) and to listen again; for good
     # with VISUAL_MODE_KEEP_VIDEO=1
