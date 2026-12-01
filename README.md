@@ -116,7 +116,10 @@ on main; one branch or pull request; or no instructions at all) and, with the di
 what was recorded but not sent yet. The display that is recorded has a frame around it, grey when ready, red
 while recording and orange while paused with something not sent yet. **Log** unfolds the agent's latest message and the last batches you sent.
 The gear opens the options: the microphone, automatic sending, how your speech is transcribed (languages, speech
-model, words to expect), shortcuts, and how long videos are kept.
+model, words to expect), shortcuts, and how long videos are kept. Speech can be transcribed three ways: with
+whisper on your Mac (default), with the Mac's own speech recognition (macOS 26 or later; fast, weaker with jargon), or
+with OpenAI, with your own API key (better with German and jargon, but your voice is then sent to OpenAI and billed
+per minute).
 
 To try it, serve [`example/`](example/), a small orders page with a few flaws on purpose, and say what bothers
 you while pointing at it:
@@ -136,7 +139,7 @@ source, the article and the slideshow), so start it there.
 Every batch becomes a folder with a `timeline.md`:
 
 - **what you said**, transcribed locally with whisper.cpp (English and German by default; other languages
-  can be set)
+  can be set), or with the Mac's own speech recognition or OpenAI if you pick one in the options
 - **where you pointed while you said it**: for each sentence, the moment the cursor rested or clicked,
   as a zoomed crop and a full-screen frame with a red ring around the cursor
 - **what the screen did**: for each click, a frame of what it changed (or a note that nothing changed); pages
@@ -173,7 +176,8 @@ batch processing, and uncaught errors with tracebacks. When a batch does not arr
 
 ## Privacy
 
-Everything runs locally; transcription uses a local whisper model. The video of each batch is kept for
+Everything runs locally; transcription uses a local whisper model, unless you pick OpenAI in the options (then
+the sound of each batch is sent to OpenAI). The video of each batch is kept for
 24 hours without sound, so that your agent can take a closer look, and is deleted then
 (`VISUAL_MODE_VIDEO_HOURS=0` deletes it right away). Batch folders in `~/.visual-mode/batches` (frames and
 transcripts) stay until you delete them, and they contain whatever was on screen. Whatever your agent reads

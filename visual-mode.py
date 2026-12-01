@@ -51,6 +51,11 @@ Commands:
                            in the last allowed one (whisper invents foreign text on silence)
   visual-mode model [name]     show or pick the speech model (others are downloaded in the options window)
   visual-mode words [text|off] names and terms to expect: whisper spells them right
+  visual-mode speech [mac|whisper|openai]  how speech is transcribed: mac = the Mac's own speech recognition
+                           (macOS 26+, fast, weaker with jargon), whisper = whisper.cpp on this Mac (default),
+                           openai = OpenAI in the cloud (better with German and jargon; sends the sound to OpenAI,
+                           costs per minute)
+  visual-mode openai-key [<key>|off]  save the OpenAI API key in the Keychain (asks for it when not given)
   visual-mode options          open the options window (microphone, auto-send, transcription, shortcuts, …)
   visual-mode auto <sec|off>   send automatically every <sec> seconds
   visual-mode say <text>       show a message from the agent in the widget
@@ -1501,6 +1506,11 @@ WHISPER_MODELS = [  # whisper.cpp models offered: file, name, download size, wha
 ]
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
 MODEL_DOWNLOADS: dict[str, dict] = {}  # file -> {"done": bytes, "total": bytes, "error": str | None}
+# Voice activity detection: whisper transcribes only where someone speaks, so it invents less on silence and
+# on murmur in the background. A small model (under 1 MB), fetched on first use into the model folder.
+VAD_FILE = "ggml-silero-v5.1.2.bin"
+VAD_URL = "https://huggingface.co/ggml-org/whisper-vad/resolve/main/" + VAD_FILE
+_vad_failed_at = 0.0  # when fetching the VAD model last failed: tried again after 10 minutes
 
 
 def model_dir() -> Path:
@@ -1520,7 +1530,34 @@ def whisper_model() -> str:
 
 def installed_models() -> list[str]:
     """File names of the whisper models in the model folder."""
-    return sorted(p.name for p in model_dir().glob("ggml-*.bin") if p.stat().st_size > 1_000_000)
+    return sorted(p.name for p in model_dir().glob("ggml-*.bin")
+                  if p.stat().st_size > 1_000_000 and p.name != VAD_FILE)
+
+
+def vad_model() -> str | None:
+    """The VAD model's path, fetched first if it is missing; None while it cannot be had (whisper then runs
+    without VAD)."""
+    global _vad_failed_at
+    path = model_dir() / VAD_FILE
+    if path.exists() and path.stat().st_size > 100_000:
+        return str(path)
+    if time.time() - _vad_failed_at < 600:
+        return None
+    part = path.with_name(VAD_FILE + ".part")
+    try:
+        model_dir().mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(VAD_URL, timeout=30) as r:
+            part.write_bytes(r.read())
+        if part.stat().st_size < 100_000:
+            raise OSError(f"got only {part.stat().st_size} bytes")
+        part.rename(path)
+        log("vad model downloaded", file=VAD_FILE)
+        return str(path)
+    except Exception as e:  # noqa: BLE001
+        part.unlink(missing_ok=True)
+        _vad_failed_at = time.time()
+        log_exc("vad model download failed, transcribing without VAD", e)
+        return None
 
 
 def download_model(file: str) -> None:
@@ -1567,13 +1604,239 @@ def video_hours() -> float:
 
 def run_whisper(wav: Path, out: Path, lang: str) -> dict:
     words = transcription_words()
+    vad = vad_model()
+    # -mc 32: little of the text so far as context, so whisper does not fall into repeating one sentence;
+    # --carry-initial-prompt keeps the words to expect in every 30 s window all the same (a short context alone
+    # would drop them)
     subprocess.run([WHISPER, "-m", whisper_model(), "-l", lang, "-oj", "-of", str(out), "-np", "-ml", "90",
-                    "-sow", "-sns", "-f", str(wav)] + (["--prompt", words] if words else []),
+                    "-sow", "-sns", "-mc", "32", "-f", str(wav)]
+                   + (["--prompt", words, "--carry-initial-prompt"] if words else [])
+                   + (["--vad", "-vm", vad] if vad else []),
                    capture_output=True, check=True, timeout=900)
     return json.loads(out.with_suffix(".json").read_text(errors="replace"))
 
 
+def collapse_loops(res: list) -> list:
+    """Whisper can get stuck repeating one sentence for minutes. Keep the first of three or more repeats in a
+    row: res is [(start, end, text)], and a repeat may run across segment boundaries."""
+    spans, full, pos = [], "", 0
+    for _, _, text in res:
+        spans.append((pos, pos + len(text)))
+        full += text + " "
+        pos = len(full)
+    cut = [(m.start("rest"), m.end("rest"))
+           for m in re.finditer(r"(?P<u>\w.{7,199}?)(?P<rest>(?:\s*(?P=u)){2,})", full)]
+    if not cut:
+        return res
+    out = []
+    for (a, b, text), (s, e) in zip(res, spans):
+        kept = "".join(full[i] for i in range(s, e) if not any(x <= i < y for x, y in cut)).strip()
+        if kept:
+            out.append((a, b, kept))
+    log("transcribe: repeats removed", segments=len(res), kept=len(out),
+        chars=sum(y - x for x, y in cut))
+    return out
+
+
+# -- transcription in the cloud with OpenAI (`visual-mode speech openai`): better with German and with jargon,
+# -- costs money and sends the sound to OpenAI. The key is kept in the macOS Keychain. ---------------------------
+OPENAI_MODEL = os.environ.get("VISUAL_MODE_OPENAI_MODEL", "gpt-transcribe")
+OPENAI_URL = "https://api.openai.com/v1/audio/transcriptions"
+KEYCHAIN_SERVICE = "visual-mode-openai"
+OPENAI_PIECE = 30.0  # seconds at most per request: the model returns text without timestamps, so each piece's
+#                      text is placed within the piece's time (cut at pauses in speaking)
+last_speech_service = ""  # how the last batch was transcribed, for its timeline
+
+
+# -- transcription with the Mac's own speech recognition (`visual-mode speech apple`): SpeechAnalyzer, macOS 26 or
+# -- later, on this Mac, through the vmspeech helper (built on first use, a few seconds). Fast; whisper is better
+# -- with jargon. --------------------------------------------------------------------------------------------------
+SPEECH_SOURCE = Path(os.path.realpath(__file__)).parent / "vmspeech.swift"
+SPEECH_BINARY = HOME / "bin" / "vmspeech"
+_vmspeech_failed = ""  # why the helper could not be built, if it could not
+
+
+def apple_speech_available() -> bool:
+    """The Mac's speech recognition can be offered: macOS 26 or later, and the helper's source is there."""
+    if sys.platform != "darwin" or not SPEECH_SOURCE.exists():
+        return False
+    import platform
+    try:
+        return int(platform.mac_ver()[0].split(".")[0]) >= 26
+    except ValueError:
+        return False
+
+
+def ensure_vmspeech() -> Path:
+    """Build the vmspeech helper when it is missing or older than its source."""
+    global _vmspeech_failed
+    if not SPEECH_BINARY.exists() or SPEECH_BINARY.stat().st_mtime < SPEECH_SOURCE.stat().st_mtime:
+        SPEECH_BINARY.parent.mkdir(parents=True, exist_ok=True)
+        log("vmspeech build", source=str(SPEECH_SOURCE))
+        r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", str(SPEECH_SOURCE), "-o",
+                            str(SPEECH_BINARY)], capture_output=True, text=True, timeout=600)
+        if r.returncode != 0:
+            _vmspeech_failed = (r.stderr or r.stdout)[-300:]
+            raise RuntimeError(f"swiftc failed: {_vmspeech_failed}")
+    return SPEECH_BINARY
+
+
+def apple_transcribe(wav: Path) -> tuple[list, str | None]:
+    """Transcribe with the Mac's speech recognition: ([(from_s, to_s, sentence)], language)."""
+    allowed = languages()
+    r = subprocess.run([str(ensure_vmspeech()), str(wav), ",".join(allowed) or "auto", transcription_words()],
+                       capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"vmspeech exited with {r.returncode}")
+    data = json.loads(r.stdout)
+    res = [(float(x["from"]), float(x["to"]), str(x["text"])) for x in data.get("segments", [])]
+    log("transcribe: mac", sentences=len(res), lang=data.get("language"),
+        confidence=round(float(data.get("confidence") or 0), 3))
+    return res, data.get("language")
+
+
+_openai_key_cache: tuple[float, str] | None = None  # (when read, key): the options window asks many times a second
+
+
+def openai_key() -> str:
+    """The OpenAI API key: from the Keychain (macOS) or the key file, else OPENAI_API_KEY."""
+    global _openai_key_cache
+    if _openai_key_cache and time.time() - _openai_key_cache[0] < 10:
+        return _openai_key_cache[1]
+    if sys.platform == "darwin":
+        r = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "openai", "-w"],
+                           capture_output=True, text=True)
+        key = r.stdout.strip() if r.returncode == 0 else ""
+    else:
+        path = HOME / "openai-key"
+        key = path.read_text().strip() if path.exists() else ""
+    key = key or os.environ.get("OPENAI_API_KEY", "").strip()
+    _openai_key_cache = (time.time(), key)
+    return key
+
+
+def set_openai_key(key: str) -> None:
+    """Keep the key (empty: remove it). On macOS in the Keychain, given on stdin so that it does not show up in
+    the process list."""
+    global _openai_key_cache
+    key = key.strip()
+    _openai_key_cache = None
+    if sys.platform == "darwin":
+        if key:
+            if any(c in key for c in "\"\\\n"):
+                raise ValueError("an API key has no quotes, backslashes or line breaks")
+            subprocess.run(["security", "-i"], input=f'add-generic-password -U -s {KEYCHAIN_SERVICE} -a openai '
+                           f'-l "visual-mode: OpenAI API key" -w "{key}"\n', text=True, capture_output=True,
+                           check=True)
+        else:
+            subprocess.run(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "openai"],
+                           capture_output=True)
+    else:
+        path = HOME / "openai-key"
+        if key:
+            path.write_text(key)
+            path.chmod(0o600)
+        else:
+            path.unlink(missing_ok=True)
+    log("openai key " + ("saved" if key else "removed"))
+
+
+SPEECH_SERVICES = ("mac", "whisper", "openai")
+
+
+def picked_speech() -> str:
+    """What is picked in the options window or with `visual-mode speech`: mac, whisper (default) or openai."""
+    picked = str(config_value("speech_service") or "whisper")
+    return picked if picked in SPEECH_SERVICES else "whisper"
+
+
+def speech_service() -> str:
+    """How speech is transcribed: the pick, while it can be used (openai needs a key, mac needs macOS 26 or
+    later), else whisper."""
+    picked = picked_speech()
+    if picked == "openai" and openai_key():
+        return "openai"
+    if picked == "mac" and apple_speech_available():
+        return "mac"
+    return "whisper"
+
+
+def speech_pieces(wav: Path, total: float) -> list[tuple[float, float]]:
+    """Cut the recording into pieces of at most OPENAI_PIECE seconds, each at the longest pause in speaking
+    after its first 10 seconds (most often the end of a sentence)."""
+    r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(wav), "-af",
+                        "silencedetect=noise=-35dB:d=0.15", "-f", "null", "-"], capture_output=True, text=True)
+    starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: (-?[\d.]+)", r.stderr)]
+    pauses = [((s + e) / 2, e - s) for s, e in zip(starts, ends)]  # (middle, length)
+    pieces, start = [], 0.0
+    while total - start > OPENAI_PIECE:
+        inside = [p for p in pauses if start + 10 < p[0] <= start + OPENAI_PIECE]
+        cut = max(inside, key=lambda p: p[1])[0] if inside else start + OPENAI_PIECE
+        pieces.append((start, cut))
+        start = cut
+    if total - start > 0.3:
+        pieces.append((start, total))
+    return pieces
+
+
+def openai_request(piece: Path, allowed: list[str], words: str) -> tuple[str, str | None]:
+    """One piece to OpenAI: (text, language)."""
+    boundary = "vm" + os.urandom(12).hex()
+    fields = [("model", OPENAI_MODEL), ("response_format", "json")]
+    fields += [("languages[]", x) for x in allowed]
+    fields += [("keywords[]", w) for w in (re.sub(r"[<>]", "", w).strip() for w in re.split(r"[,\n]", words))
+               if w]
+    body = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                    for k, v in fields)
+    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
+             f"Content-Type: audio/wav\r\n\r\n").encode() + piece.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(OPENAI_URL, data=body, method="POST", headers={
+        "Authorization": f"Bearer {openai_key()}", "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            data = json.loads(r.read().decode(errors="replace"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        raise RuntimeError(f"OpenAI answered {e.code}: {detail}") from None
+    langs = data.get("languages") or data.get("language") or []
+    first = langs[0] if isinstance(langs, list) and langs else langs
+    lang = first.get("language") or first.get("code") if isinstance(first, dict) else first
+    return str(data.get("text") or "").strip(), (str(lang).lower()[:2] if lang else None)
+
+
+def openai_transcribe(wav: Path, workdir: Path, i: int) -> tuple[list, str | None]:
+    """Transcribe with OpenAI, piece by piece (four at a time): ([(from_s, to_s, sentence)], language). The
+    sentences of a piece share its time in proportion to their length."""
+    from concurrent.futures import ThreadPoolExecutor
+    total = float(subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                  str(wav)], capture_output=True, text=True, check=True).stdout.strip() or 0)
+    allowed, words = languages(), transcription_words()
+    jobs = []
+    for k, (a, b) in enumerate(speech_pieces(wav, total)):
+        piece = workdir / f"audio-{i}-{k}.wav"
+        subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t",
+                        f"{b - a:.3f}", "-i", str(wav), str(piece)], check=True)
+        if max_volume(piece) >= -42:  # silent pieces are not sent (whisper invents text on them, too)
+            jobs.append((a, b, piece))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        answers = list(pool.map(lambda j: openai_request(j[2], allowed, words), jobs))
+    res, lang = [], None
+    for (a, b, _), (text, l) in zip(jobs, answers):
+        lang = lang or l
+        sentences = [s for s in re.split(r"(?<=[.!?…])\s+", text) if s.strip()]
+        size = sum(len(s) for s in sentences) or 1
+        at = a
+        for s in sentences:
+            to = at + (b - a) * len(s) / size
+            res.append((at, to, s.strip()))
+            at = to
+    log("transcribe: openai", model=OPENAI_MODEL, pieces=len(jobs), seconds=round(total, 1), lang=lang)
+    return res, lang
+
+
 def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int) -> tuple[list, str | None]:
+    global _last_language, last_speech_service
     if seg.audio == "none":
         return [], None
     wav = workdir / f"audio-{i}.wav"
@@ -1585,8 +1848,21 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int) -> tuple[li
     if vol < -42:
         log("transcribe skipped: too quiet", seg=seg.path.name)
         return [], None
-    global _last_language
     words = transcription_words()
+    base = seg.actual_start + a
+    service = speech_service()
+    if service in ("openai", "mac"):
+        name = f"OpenAI {OPENAI_MODEL}" if service == "openai" else "the Mac's speech recognition"
+        try:
+            found, lang = openai_transcribe(wav, workdir, i) if service == "openai" else apple_transcribe(wav)
+            last_speech_service = name
+            _last_language = lang or _last_language
+            return collapse_loops([(base + x, base + y, t) for x, y, t in found if not is_junk(t)]), lang
+        except Exception as e:  # noqa: BLE001
+            log_exc(f"transcribe: {service} failed, using whisper on this Mac", e)
+            last_speech_service = f"whisper on this Mac ({name} failed: {str(e)[:120]})"
+    else:
+        last_speech_service = f"whisper on this Mac ({Path(whisper_model()).name})"
     out = workdir / f"speech-{i}"
     allowed = languages()
     data = run_whisper(wav, out, allowed[0] if len(allowed) == 1 else "auto")
@@ -1598,14 +1874,13 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int) -> tuple[li
         data = run_whisper(wav, out, fallback)
         data.setdefault("result", {})["language"] = fallback
     _last_language = data.get("result", {}).get("language") or _last_language
-    base = seg.actual_start + a
     res = []
     for s in data.get("transcription", []):
         text = s.get("text", "").strip()
         if is_junk(text) or (words and text.lower().strip(" .") == words.lower().strip(" .")):
             continue  # whisper can repeat its prompt on near-silence
         res.append((base + s["offsets"]["from"] / 1000, base + s["offsets"]["to"] / 1000, text))
-    return res, data.get("result", {}).get("language")
+    return collapse_loops(res), data.get("result", {}).get("language")
 
 
 def dwell_points(win: list) -> list:
@@ -2076,6 +2351,8 @@ def process_batch(job: dict, d: Path) -> dict:
         f"- Screen: {', '.join(dict.fromkeys(s.screen['label'] for s in segs))}, "
         f"spoken language: {lang or 'n/a'}",
     ]
+    if speech and last_speech_service:
+        info.append(f"- Transcribed with {last_speech_service}")
     if gaps:
         info.append("- Recording gaps (the recorder failed and was restarted; anything said then is missing): "
                     + ", ".join(f"{fmt_dur(a - t0)}–{fmt_dur(b - t0)}" for a, b in gaps))
@@ -3169,10 +3446,21 @@ def run_app() -> None:
             self.langpick = popup(200, "onLanguages:", "The languages whisper may hear; anything else it detects "
                                                        "is transcribed again in an allowed one")
             self.lang_items = []
-            row_label(232, "Speech model")
-            self.modelpick = popup(232, "onModel:", "The whisper model that transcribes on this Mac")
+            row_label(232, "Speech")
+            self.modelpick = popup(232, "onModel:", "Who transcribes: the Mac's own speech recognition, a whisper "
+                                                     "model on this Mac, or OpenAI in the cloud (sends the sound to "
+                                                     "OpenAI, costs per minute)")
             self.model_items = []
             self.model_info = text(R(180, 260, W - 200, 16), "", 11, hint)
+            # with OpenAI picked, the API key goes where the model info is (kept in the Keychain, never shown)
+            self.keyfield = K.NSSecureTextField.alloc().initWithFrame_(R(180, 257, W - 200, 22))
+            self.keyfield.setTarget_(self)
+            self.keyfield.setAction_("onOpenAIKey:")
+            self.keyfield.cell().setSendsActionOnEndEditing_(True)
+            self.keyfield.setToolTip_("Your OpenAI API key (platform.openai.com → API keys). Kept in the macOS "
+                                      "Keychain. Empty field: the saved key stays")
+            self.keyfield.setHidden_(True)
+            v.addSubview_(self.keyfield)
             row_label(284, "Words to expect")
             self.words = field(R(180, 282, W - 200, 22), "onWords:", "e.g. Entropy Data, ODCS, Orchard",
                                "Names and terms whisper should spell right: product names, colleagues, jargon")
@@ -3231,7 +3519,16 @@ def run_app() -> None:
             if not (0 <= i < len(self.model_items)):
                 return
             file = self.model_items[i]
-            if file in installed_models() or "/" in file:
+            set_config("speech_service", file if file in ("openai", "mac") else "whisper")
+            self.options_key = None
+            if file == "mac":
+                log("ui speech model", model="mac")
+            elif file == "openai":
+                log("ui speech model", model="openai", key=bool(openai_key()))
+                self.syncOptions()
+                if not openai_key():
+                    self.options.makeFirstResponder_(self.keyfield)
+            elif file in installed_models() or "/" in file:
                 set_config("whisper_model", file)
                 log("ui speech model", model=file)
             else:
@@ -3244,6 +3541,17 @@ def run_app() -> None:
             if value != transcription_words():
                 set_config("words", value)
                 log("ui words to expect", words=value)
+
+        def onOpenAIKey_(self, sender):
+            value = str(sender.stringValue()).strip()
+            sender.setStringValue_("")
+            if value:
+                try:
+                    set_openai_key(value)
+                except (ValueError, subprocess.CalledProcessError) as e:
+                    log_exc("ui openai key not saved", e)
+                self.options_key = None
+                self.syncOptions()
 
         def onShortcut_(self, sender):
             action = SHORTCUT_ACTIONS[int(sender.tag())]
@@ -3280,7 +3588,10 @@ def run_app() -> None:
             installed = installed_models()
             downloads = {f: (d["done"], d["total"], d["error"], d["running"]) for f, d in MODEL_DOWNLOADS.items()}
             hours = video_hours()
-            key = (langs, model, tuple(installed), tuple(sorted(downloads.items())), hours)
+            picked_service = picked_speech()
+            cloud = picked_service == "openai"
+            has_key = bool(openai_key()) if cloud else False
+            key = (langs, model, tuple(installed), tuple(sorted(downloads.items())), hours, picked_service, has_key)
             if key != self.options_key:
                 self.options_key = key
                 langs_offered = [("en,de", "English and German"), ("en", "English"), ("de", "German"),
@@ -3293,15 +3604,27 @@ def run_app() -> None:
                 self.langpick.selectItemAtIndex_(self.lang_items.index(langs))
                 items = []
                 for file, name, size, good in WHISPER_MODELS:
-                    items.append((file, f"{name} · {good}" if file in installed else f"{name} · download {size}"))
+                    items.append((file, f"Whisper {name} · {good}" if file in installed
+                                  else f"Whisper {name} · download {size}"))
                 items += [(f, f) for f in installed if f not in {m[0] for m in WHISPER_MODELS}]
                 if model not in [f for f, _ in items]:
                     items.insert(0, (whisper_model(), model))
+                if apple_speech_available():
+                    items.insert(0, ("mac", "Mac speech recognition · fast, weaker with jargon"))
+                items.append(("openai", f"OpenAI {OPENAI_MODEL} · cloud, best for German"))
                 self.model_items = [f for f, _ in items]
                 self.modelpick.removeAllItems()
                 self.modelpick.addItemsWithTitles_([t for _, t in items])
-                self.modelpick.selectItemAtIndex_(self.model_items.index(model) if model in self.model_items else 0)
-                info = "Runs on this Mac with whisper.cpp."
+                picked = picked_service if picked_service in ("openai", "mac") else model
+                self.modelpick.selectItemAtIndex_(self.model_items.index(picked) if picked in self.model_items
+                                                  else 0)
+                self.keyfield.setHidden_(not cloud)
+                self.model_info.setHidden_(cloud)
+                self.keyfield.setPlaceholderString_(
+                    "Key saved in the Keychain · paste a new one to replace it" if has_key
+                    else "Paste your OpenAI API key (sk-…)")
+                info = ("Runs on this Mac with macOS's own recognizer; it downloads a language on first use."
+                        if picked_service == "mac" else "Runs on this Mac with whisper.cpp.")
                 for file, (done, total, error, running) in downloads.items():
                     name = next((m[1] for m in WHISPER_MODELS if m[0] == file), file)
                     if running:
@@ -4963,11 +5286,40 @@ def main(argv: list[str]) -> None:
                          f"which downloads it ({files[hit][2]})")
             if hit:
                 set_config("whisper_model", hit)
+                set_config("speech_service", "whisper")
             using = Path(whisper_model()).name
             for f in dict.fromkeys(list(files) + installed_models()):
                 m = files.get(f)
                 print(("* " if f == using else "  ") + f + (f"  {m[1]}, {m[3]}" if m else "")
                       + ("" if f in installed_models() else f"  (not downloaded, {m[2]})"))
+            return
+        elif cmd == "speech":
+            arg = argv[2] if len(argv) > 2 else ""
+            if arg and arg not in SPEECH_SERVICES:
+                sys.exit("usage: visual-mode speech [mac | whisper | openai]")
+            if arg == "mac" and not apple_speech_available():
+                sys.exit("the Mac's speech recognition needs macOS 26 or later")
+            if arg:
+                set_config("speech_service", arg)
+            if arg == "openai" and not openai_key():
+                print("no OpenAI API key yet: visual-mode openai-key (or in the options window)")
+            print({"mac": "mac: the Mac's own speech recognition, on this Mac",
+                   "whisper": f"whisper: on this Mac ({Path(whisper_model()).name})",
+                   "openai": f"openai: {OPENAI_MODEL} in the cloud (sound is sent to OpenAI)"}[speech_service()])
+            return
+        elif cmd == "openai-key":
+            arg = argv[2] if len(argv) > 2 else None
+            if arg is None:
+                if not sys.stdin.isatty():
+                    arg = sys.stdin.read()
+                else:
+                    import getpass
+                    print("OpenAI API key " + ("(one is saved; " if openai_key() else "(")
+                          + "enter replaces it, empty leaves it):")
+                    arg = getpass.getpass("") or None
+            if arg is not None:
+                set_openai_key("" if arg.strip() in ("off", "none") else arg)
+            print("OpenAI API key: " + ("saved" if openai_key() else "none"))
             return
         elif cmd == "words":
             if len(argv) > 2:

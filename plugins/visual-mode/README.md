@@ -42,7 +42,8 @@ The app your terminal runs in needs **Screen Recording** and **Microphone** perm
 - **Recording happens only after you press Record** (or a shortcut you set), on the display you picked. The
   display shows a red frame while it is recorded. The tool records the screen, the microphone and the mouse
   cursor.
-- **Everything is processed on your Mac.** Speech is transcribed locally with whisper.cpp. Batches (a
+- **Everything is processed on your Mac.** Speech is transcribed locally with whisper.cpp, unless you pick
+  OpenAI's transcription in the options (then the sound is sent to OpenAI, with your own API key). Batches (a
   `timeline.md`, frames as JPEG) are kept in `~/.visual-mode/batches` until you delete them. Each batch's video is
   kept without sound for 24 hours (configurable, or off), then deleted.
 - **What Claude reads goes to Anthropic**, like any file Claude reads: the transcript and the frames of each batch,

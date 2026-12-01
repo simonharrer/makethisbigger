@@ -9,7 +9,8 @@ description: Visual input for a coding agent. Iterate on a UI or app from the us
 the microphone, and the mouse cursor. The widget has a record/pause button, **Implement** (sends the batch to you), **Discard**, the Deliver picker, a display button (which display is recorded), a gear that opens
 the options window (microphone, auto-send, transcription, shortcuts, video) and a quit button.
 Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
-- `SAID: "..."` lines (whisper transcript, any language, wall-clock aligned)
+- `SAID: "..."` lines (transcript from whisper on the Mac, or the Mac's own recognizer or OpenAI if the user picked one; any language,
+  wall-clock aligned)
 - for each sentence: where the cursor rested or clicked while it was said, as a `zoom` crop and a `full` frame,
   both with a red ring around the cursor tip
 - standalone `CLICK`s (navigation context) and an `END STATE` frame (how the screen looks at the end of the batch)
@@ -90,6 +91,8 @@ visual-mode audio [<name> | default | none]  # show or pick the microphone (a cl
 visual-mode languages [en,de|auto]  # spoken languages (default en,de); others are re-read in the last allowed one
 visual-mode model [name]      # show or pick the speech model (others are downloaded in the options window)
 visual-mode words [text | off]  # names and terms whisper should spell right (its prompt)
+visual-mode speech [mac | whisper | openai]  # who transcribes: the Mac's recognizer, whisper (default), or OpenAI (sends the sound there)
+visual-mode openai-key       # the user saves their OpenAI API key (asks for it; never ask for it in chat)
 visual-mode options           # open the options window
 visual-mode workdir [path]    # repo whose open PRs and branches the Deliver dialog suggests; launch/watch
                           #   remember the git repo they run in, so run them from the app's repo
