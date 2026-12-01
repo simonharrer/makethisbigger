@@ -247,8 +247,9 @@ claude plugin marketplace update visual-mode
 claude plugin update visual-mode@visual-mode
 ```
 
-Then run `/reload-plugins` in open Claude Code sessions, or start a new one. Until then a session keeps the old
-skill and monitor. Codex and GitHub Copilot update their copy of the plugin through their own plugin commands.
+Then run `/reload-plugins` in open Claude Code sessions, or start a new one: no command can reload a plugin for
+you. Until then a session keeps the old skill and monitor; the agent reads the new skill right after the update
+with `visual-mode skill show`, so it can go on with it. Codex and GitHub Copilot update their copy of the plugin through their own plugin commands.
 
 ## visual-mode stays out of the picture
 

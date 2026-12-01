@@ -66,8 +66,10 @@ run `visual-mode update`: it pulls the new version from main (there are no relea
 for Claude Code, the plugin from its marketplace (`claude plugin marketplace update visual-mode`, then
 `claude plugin update visual-mode@visual-mode`), and restarts the widget
 (unless something is being recorded or processed: then it says so, and the widget keeps the old version until
-restarted). Afterwards read the skill again; with the Claude Code plugin, the user runs `/reload-plugins` or
-starts a new session. Do not update in the middle of a recording without asking. `visual-mode version` shows the
+restarted). Afterwards run `visual-mode skill show` and follow the skill it prints from then on: it is the new
+one, while the copy loaded in this session is still the old one. Neither you nor a shell command can reload a
+plugin: with the Claude Code plugin, tell the user to run `/reload-plugins` (or start a new session) so that the
+monitor runs the new version too; until then its lines keep coming from the old one. Do not update in the middle of a recording without asking. `visual-mode version` shows the
 running and the latest version (exit status 1 = a newer one is out). If `update` refuses (a checkout with local
 changes or another branch, or no git checkout), pass on what it says; the installer
 (`curl -fsSL https://visual-mode.com/install.sh | sh`) also updates.

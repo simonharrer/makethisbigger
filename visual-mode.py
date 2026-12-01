@@ -4263,7 +4263,8 @@ def skill_install(target: str | None = None) -> list[str]:
                                 f"from {SKILL_SOURCE.parents[2]} (a newer, unpublished visual-mode?)")
                 else:
                     done.append(f"Claude Code plugin updated to {now_['version']}: run /reload-plugins in open "
-                                "sessions, or start a new one")
+                                "sessions, or start a new one; an agent reads the new skill with "
+                                "`visual-mode skill show`")
             if dest.exists():
                 remove(dest.parent, "the personal copy next to the plugin")
         elif dest.exists() and dest.read_bytes() == want:
@@ -4466,8 +4467,9 @@ def cmd_update(force: bool = False) -> None:
                 time.sleep(0.2)
             subprocess.run(self_command("launch"), stdin=subprocess.DEVNULL)
     if before != after:
-        print("A coding agent that has the skill loaded should read it again; in Claude Code, run /reload-plugins "
-              "(or start a new session) to load the updated plugin")
+        print("Agent: run `visual-mode skill show` now and follow the skill it prints (the one loaded in this "
+              "session is the old one). User: in Claude Code, run /reload-plugins (or start a new session) so that "
+              "the plugin and its monitor run the new version too")
 
 
 def running() -> bool:
