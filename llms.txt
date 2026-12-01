@@ -67,3 +67,7 @@ You choose in the widget: a new pull request for every batch, commits on main, o
 - [Demo video](https://visual-mode.com/assets/demo.mp4): 47 seconds, an illustration without sound
 - [Real session video](https://visual-mode.com/assets/real-session.mp4): 64 seconds with sound, on the example app
 - [Key visual](https://visual-mode.com/assets/keyvisual.jpg)
+
+## Compared with Scrawl
+
+- https://visual-mode.com/vs-scrawl/: Scrawl (scrawl.kitlangton.com, MIT) solves the same problem with one capture per shortcut, pasted into the agent, with drawing on the screen and transcription always on the device. /visual runs a session in which each batch goes to the agent by itself while you keep talking and pointing.
