@@ -36,7 +36,7 @@ No. /visual records the whole display, not a browser tab, so it works with anyth
 
 ### Does my recording leave my computer?
 
-Speech is transcribed on your Mac with whisper.cpp, in English and German by default; no transcription service is involved. The video of a batch is kept for 24 hours without sound, so that your agent can take a closer look at a moment, and is deleted then. The batches, with transcript and frames, stay in ~/.visual-mode until you delete them. What your coding agent reads from a batch is sent to its model provider, like any other file it reads.
+Speech is transcribed on your Mac with whisper.cpp, in English and German by default; no transcription service is involved. The video of a batch is kept for 24 hours with its sound, so that your agent can take a closer look at a moment and you can listen again, and is deleted then. The batches, with transcript and frames, stay in ~/.visual-mode until you delete them. What your coding agent reads from a batch is sent to its model provider, like any other file it reads.
 
 ### Which platforms does it run on?
 
