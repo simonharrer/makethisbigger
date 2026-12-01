@@ -20,6 +20,10 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
   again soon) entries, with the area that changed; their `zoom` is a crop around that area
 - a `Closer look` line: the video stays for 24 h (with sound, `video-*.mkv` in the batch folder), and
   `visual-mode frames` renders more frames from it
+- When the transcript looks garbled (words that make no sense there, one sentence repeated, another language),
+  transcribe the batch again while its video is kept: `visual-mode retranscribe <n> [mac | whisper | openai]`.
+  It waits until done, makes the moments, frames and timeline anew (the first timeline stays as
+  `timeline-before.md`), and prints the new transcript; then read the new `timeline.md`
 
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,
 Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can do, both ways are given.
@@ -85,6 +89,7 @@ visual-mode discard           # throw away everything recorded but not sent (als
 visual-mode screens | screen <n|name>   # list / pick the recorded display
 visual-mode send              # cut and send the current batch now
 visual-mode retry <n>         # process a failed batch again from the raw video it kept
+visual-mode retranscribe <n> [mac | whisper | openai] [--send]  # transcribe a batch again from its kept video
 visual-mode deliver [pr | main | branch <name or #PR> | none]  # where batches go: new PR each (default), main,
                           #   one branch/PR, or none (the batch carries no branch instructions)
 visual-mode audio [<name> | default | none]  # show or pick the microphone (a close one transcribes better)

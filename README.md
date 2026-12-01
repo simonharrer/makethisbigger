@@ -148,6 +148,8 @@ Every batch becomes a folder with a `timeline.md`:
 
 When the frames do not show enough (a hover, an animation), your agent takes a closer look:
 `visual-mode frames <n> --at 0:12` or `--at "words you said"` renders more frames from the batch's video.
+When the transcript came out wrong, `visual-mode retranscribe <n> [mac|whisper|openai]` transcribes the batch again
+from its video (kept with sound for 24 hours) and makes its timeline anew.
 
 Your agent watches for new batches, reads them, and changes the code of whatever you were showing.
 

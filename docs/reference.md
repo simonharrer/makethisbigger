@@ -58,6 +58,9 @@ visual-mode frames <n> --at <0:12 | "words said"> | --from 0:10 --to 0:14  [--co
                                 a closer look: more frames around a moment of batch n, from its video (see
                                 A closer look)
 visual-mode retry <n>               process a failed batch again from the raw video it kept
+visual-mode retranscribe <n> [mac|whisper|openai] [--send]   transcribe batch n again from its kept video
+                                    (with sound): moments, frames and timeline anew; the first timeline
+                                    stays as timeline-before.md; --send hands it to the agent again
 visual-mode languages [en,de|auto]  show or set the spoken languages (default en,de)
 visual-mode model [name]            show or pick the speech model (others are downloaded in the options window)
 visual-mode words [text|off]        names and terms to expect: whisper spells them right
@@ -279,6 +282,10 @@ The recorder is built so that a batch cannot get lost:
   After 3 failures in a row recording stops and the agent gets an error event.
 - **Chunks stay until their batch is processed.** If processing fails, the batch folder keeps its raw
   video and `job.json`, and the agent gets an error with the hint `visual-mode retry <n>`.
+- **Transcribe again.** While a batch keeps its video (with sound, 24 hours by default),
+  `visual-mode retranscribe <n>` transcribes it again, with the speech picked or the one named (`mac`, `whisper`,
+  `openai`), and makes its moments, frames and timeline anew; the first timeline stays as `timeline-before.md`.
+  The batch is not handed to the agent again unless `--send` is given.
 - **Crash and quit recovery.** Chunks that never made it into a processed batch are sent as a
   recovered batch on the next start (without cursor data, so without pointing frames).
 

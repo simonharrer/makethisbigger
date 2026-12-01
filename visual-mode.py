@@ -33,6 +33,9 @@ Commands:
                            a closer look: more frames around a moment, from the video a batch keeps for
                            VISUAL_MODE_VIDEO_HOURS (24); prints their paths and one sheet with all of them
   visual-mode retry <n>        process a failed batch again from the raw video it kept
+  visual-mode retranscribe <n> [mac|whisper|openai] [--send]   transcribe batch n again from its kept video
+                           (with sound, from visual-mode 1.2.1 on) and make its frames and timeline anew;
+                           the first timeline stays as timeline-before.md; --send hands it to the agent again
   visual-mode deliver [pr | main | branch <name or #PR> | none]   where Claude puts each batch's changes: a
                            new pull request per batch from main (default), commits on main, one branch/PR,
                            or none: the batch says nothing about branches, commits or pull requests
@@ -1118,6 +1121,34 @@ class Controller:
             self.status = f"Batch {no}: retrying…"
         return {"ok": True, "batch": no}
 
+    def retranscribe(self, no: int, service: str = "", send: bool = False) -> dict:
+        """Transcribe a batch again from the video it kept (with sound), with service (mac, whisper, openai; empty:
+        the one picked), and make its moments, frames and timeline anew. send: hand it to the agent again."""
+        log("action retranscribe", batch=no, service=service or speech_service(), send=send)
+        d = next(iter(sorted(BATCHES.glob(f"{int(no):04d}-*"))), None)
+        if not d or not (d / "job.json").exists() or not (d / "video.json").exists():
+            return {"ok": False, "error": f"batch {no} has no kept video to transcribe again"}
+        video = json.loads((d / "video.json").read_text())
+        files = [d / c["file"] for c in video.get("clips", [])]
+        if not video.get("kept") or not files or not all(f.exists() for f in files):
+            return {"ok": False, "error": f"batch {no}: its video was deleted (kept {video_hours():g} hours, "
+                                         f"see the options)"}
+        if not any(has_sound(f) for f in files):
+            return {"ok": False, "error": f"batch {no}: its video has no sound (recorded before visual-mode 1.2.1)"}
+        if service == "openai" and not openai_key():
+            return {"ok": False, "error": "no OpenAI API key: visual-mode openai-key"}
+        if service == "mac" and not apple_speech_available():
+            return {"ok": False, "error": "the Mac's speech recognition needs macOS 26 or later"}
+        job = json.loads((d / "job.json").read_text())
+        with self.lock:
+            entry = {"batch": no, "sent_at": now(), "auto": False, "state": "transcribing again",
+                     "seconds": round(job["t1"] - job["t0"], 1)}
+            self.history.appendleft(entry)
+            job.update(entry=entry, retry=True, dir=str(d), from_video=True, service=service, send=send)
+            self.jobs.put(job)
+            self.status = f"Batch {no}: transcribing again…"
+        return {"ok": True, "batch": no}
+
     # -- sampling (called from the UI thread at ~30 Hz) ------------------------------------
 
     def sample(self, t, x, y, buttons, in_widget, app) -> None:
@@ -1203,6 +1234,9 @@ class Controller:
                     if result.get("skipped"):
                         job["entry"]["state"] = "skipped (nothing said)"
                         self.status = f"Batch {job['no']}: nothing said, skipped"
+                    elif job.get("from_video") and not job.get("send"):
+                        job["entry"]["state"] = "✓ transcribed again"
+                        self.status = f"Batch {job['no']}: transcribed again"
                     else:
                         shots = f"{result['moments']} screenshot{'' if result['moments'] == 1 else 's'}"
                         job["entry"]["state"] = f"→ agent · {shots}"
@@ -1211,9 +1245,13 @@ class Controller:
                     self._consume(job["t1"])
             except Exception as e:  # noqa: BLE001
                 log_exc("batch processing failed", e, batch=job["no"])
-                kept = keep_raw(job, d)
+                kept = not job.get("from_video") and keep_raw(job, d)
                 hint = f"; raw video kept, retry with: visual-mode retry {job['no']}" if kept else ""
-                emit({"batch": job["no"], "error": f"{type(e).__name__}: {e}{hint}", "t": now()})
+                if job.get("from_video"):
+                    emit({"batch": job["no"], "error": f"transcribing again failed: {type(e).__name__}: {e}",
+                          "retranscribed": True, "send": bool(job.get("send")), "t": now()})
+                else:
+                    emit({"batch": job["no"], "error": f"{type(e).__name__}: {e}{hint}", "t": now()})
                 job["entry"]["state"] = "failed"
                 self.status = f"Batch {job['no']} failed: {e}"[:140]
                 if kept and not job.get("retry"):
@@ -1354,6 +1392,12 @@ def is_junk(text: str) -> bool:
     # "ご視聴ありがとうございました" = "thanks for watching": whisper's favourite invention on near-silence
     return any(k in low for k in ("untertitel", "amaraorg", "zdf", "subtitles by", "ご視聴ありがとうございました",
                                      "субтитр", "dimatorzok"))  # Russian subtitle credits, likewise invented
+
+
+def has_sound(video: Path) -> bool:
+    r = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of",
+                        "csv=p=0", str(video)], capture_output=True, text=True)
+    return bool(r.stdout.strip())
 
 
 def max_volume(wav: Path) -> float:
@@ -1836,7 +1880,7 @@ def openai_transcribe(wav: Path, workdir: Path, i: int) -> tuple[list, str | Non
     return res, lang
 
 
-def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int) -> tuple[list, str | None]:
+def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: str = "") -> tuple[list, str | None]:
     global _last_language, last_speech_service
     if seg.audio == "none":
         return [], None
@@ -1851,7 +1895,7 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int) -> tuple[li
         return [], None
     words = transcription_words()
     base = seg.actual_start + a
-    service = speech_service()
+    service = service or speech_service()
     if service in ("openai", "mac"):
         name = f"OpenAI {OPENAI_MODEL}" if service == "openai" else "the Mac's speech recognition"
         try:
@@ -2191,13 +2235,28 @@ def process_batch(job: dict, d: Path) -> dict:
     work = d / "work"
     work.mkdir(exist_ok=True)
 
-    # 0. the recorded video: one clip per recorder, joined from its chunks; and what is missing
-    segs = [c for i, part in enumerate(job["parts"]) if (c := join_chunks(part, t0, t1, work, i))]
+    # 0. the recorded video: one clip per recorder, joined from its chunks; and what is missing. Transcribed again
+    # (`visual-mode retranscribe`): the clips the batch kept, with sound
+    again = bool(job.get("from_video"))
+    if again:
+        video = json.loads((d / "video.json").read_text())
+        segs = []
+        for c in video["clips"]:
+            clip = Clip(d / c["file"], c["screen"], "kept", c["actual_start"], c["duration"], c["clip_from"],
+                        c["clip_to"], c.get("capture"))
+            clip.lag = c.get("lag", 0.0)
+            segs.append(clip)
+        for old in frames.glob("*"):  # made anew below
+            old.unlink(missing_ok=True)
+        if (d / "timeline.md").exists() and not (d / "timeline-before.md").exists():
+            shutil.copy2(d / "timeline.md", d / "timeline-before.md")  # the first timeline, kept once
+    else:
+        segs = [c for i, part in enumerate(job["parts"]) if (c := join_chunks(part, t0, t1, work, i))]
     gaps = sorted(g for part in job["parts"] for g in gaps_of(part))
     if gaps:
         log("recording gaps", batch=no, gaps=" ".join(f"{a - t0:.1f}-{b - t0:.1f}s" for a, b in gaps))
     if not segs:
-        if not job["manual"]:
+        if not job["manual"] and not again:
             shutil.rmtree(d, ignore_errors=True)
             emit({"batch": no, "skipped": "nothing recorded", "t": now()})
             return {"batch": no, "skipped": True, "moments": 0}
@@ -2212,14 +2271,14 @@ def process_batch(job: dict, d: Path) -> dict:
         b = min(s.duration, (s.clip_to or t1) - s.actual_start)
         if b - a < 0.3:
             continue
-        res, l = transcribe(s, a, b, work, i)
+        res, l = transcribe(s, a, b, work, i, job.get("service") or "")
         speech += res
         lang = lang or l
     speech.sort()
     log("transcript", batch=no, sentences=len(speech), lang=lang,
         segs=" ".join(f"{s.path.name}:{s.duration:.1f}s" for s in segs))
 
-    if not speech and not job["manual"]:
+    if not speech and not job["manual"] and not again:
         shutil.rmtree(d, ignore_errors=True)
         emit({"batch": no, "skipped": "no speech", "t": now()})
         return {"batch": no, "skipped": True, "moments": 0}
@@ -2327,7 +2386,9 @@ def process_batch(job: dict, d: Path) -> dict:
     # with VISUAL_MODE_KEEP_VIDEO=1
     video_until = None
     hours = video_hours()
-    if KEEP_VIDEO or hours > 0:
+    if again:
+        video_until = video.get("until")  # the video stays as it is, for the time it was kept for
+    elif KEEP_VIDEO or hours > 0:
         clips = []
         for i, c in enumerate(segs):
             dst = d / f"video-{i}.mkv"
@@ -2354,7 +2415,9 @@ def process_batch(job: dict, d: Path) -> dict:
         f"spoken language: {lang or 'n/a'}",
     ]
     if speech and last_speech_service:
-        info.append(f"- Transcribed with {last_speech_service}")
+        info.append(f"- Transcribed with {last_speech_service}"
+                    + (f", again at {time.strftime('%H:%M on %b %d')} (the first timeline: timeline-before.md)"
+                       if again else ""))
     if gaps:
         info.append("- Recording gaps (the recorder failed and was restarted; anything said then is missing): "
                     + ", ".join(f"{fmt_dur(a - t0)}–{fmt_dur(b - t0)}" for a, b in gaps))
@@ -2363,13 +2426,13 @@ def process_batch(job: dict, d: Path) -> dict:
                     "(crash or quit). Cursor data was not kept, so there are no pointing frames.")
     deliver = job.get("deliver") or deliver_mode()
     batch = {"no": no, "t0": t0, "t1": t1, "info": info, "deliver": deliver, "video_until": video_until,
-             "video_forever": KEEP_VIDEO and video_until is None and (d / "video.json").exists(),
+             "video_forever": (KEEP_VIDEO or bool(again)) and video_until is None and (d / "video.json").exists(),
              "speech": speech, "moments": rendered}
     timeline = d / "timeline.md"
     timeline.write_text(timeline_md(batch))
     (d / "batch.json").write_text(json.dumps(batch, ensure_ascii=False))
     shutil.rmtree(work, ignore_errors=True)
-    if not KEEP_VIDEO:
+    if not KEEP_VIDEO and not again:
         shutil.rmtree(d / "raw", ignore_errors=True)  # kept after an earlier failure; processed now
 
     preview = " ".join(s[2] for s in speech)
@@ -2379,6 +2442,8 @@ def process_batch(job: dict, d: Path) -> dict:
         event["deliver"] = deliver
     if job.get("clipboard"):
         event["clipboard"] = True  # sent with `send --clipboard`: for pasting into a chat, not for the watching agent
+    if again:
+        event.update(retranscribed=True, send=bool(job.get("send")))  # for the agent only with --send
     emit(event)
     return event
 
@@ -2803,6 +2868,9 @@ def api_handler(ctl, quit_soon):
                     return self.reply(ctl.send(manual=True, clipboard=q.get("clipboard", ["0"])[0] == "1"))
                 if u.path == "/retry":
                     return self.reply(ctl.retry(int(q.get("batch", ["0"])[0])))
+                if u.path == "/retranscribe":
+                    return self.reply(ctl.retranscribe(int(q.get("batch", ["0"])[0]), q.get("service", [""])[0],
+                                                       q.get("send", ["0"])[0] == "1"))
                 if u.path == "/auto":
                     return self.reply(ctl.set_auto(int(q.get("seconds", ["0"])[0])))
                 if u.path == "/say":
@@ -4277,6 +4345,32 @@ def run_app() -> None:
 # --------------------------------------------------------------------------------------------
 
 
+def cmd_retranscribe(no: int, service: str, send: bool) -> None:
+    """Queue the batch to be transcribed again and wait until it is done (up to 20 minutes)."""
+    seen = len(READY.read_text().splitlines()) if READY.exists() else 0
+    r = api("POST", f"/retranscribe?batch={no}&service={service}&send={int(send)}")
+    if not r.get("ok"):
+        sys.exit(r.get("error") or "failed")
+    print(f"batch {no}: transcribing again{f' with {service}' if service else ''}…", flush=True)
+    end = time.time() + 1200
+    while time.time() < end:
+        lines = READY.read_text().splitlines() if READY.exists() else []
+        for line in lines[seen:]:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("batch") == no and e.get("retranscribed"):
+                if e.get("error"):
+                    sys.exit(f"batch {no}: {e['error']}")
+                print(f"batch {no}: transcribed again ({e['moments']} moments"
+                      f"{', handed to the agent' if send else ''}): {e['timeline']}\n\"{e['speech'][:300]}\"")
+                return
+        seen = len(lines)
+        time.sleep(1)
+    sys.exit(f"batch {no}: still not done after 20 minutes (see visual-mode log)")
+
+
 def api(method: str, path: str, data: str | None = None, timeout: float = 20) -> dict:
     body = data.encode() if data is not None else (b"" if method == "POST" else None)
     req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", data=body, method=method)
@@ -4881,12 +4975,15 @@ def cmd_watch(once: bool = False, follow: bool = False) -> None:
                 e = json.loads(line)
             except ValueError:
                 continue
+            if e.get("retranscribed") and not e.get("send"):
+                continue  # transcribed again without --send: whoever asked reads it, not the watching agent
             if e.get("error"):
                 printed = True
                 print(f"VISUAL-MODE ERROR batch {e.get('batch', '-')}: {e['error']}", flush=True)
             elif e.get("timeline") and not e.get("clipboard"):  # a clipboard batch is pasted into a chat
                 printed = True
-                print(f"VISUAL-MODE BATCH {e['batch']} ready ({e['seconds']}s, {e['moments']} moments): "
+                again = " (transcribed again)" if e.get("retranscribed") else ""
+                print(f"VISUAL-MODE BATCH {e['batch']} ready{again} ({e['seconds']}s, {e['moments']} moments): "
                       f"{e['timeline']} :: \"{e['speech'][:160]}\"", flush=True)
         if len(lines) != seen:
             seen = len(lines)
@@ -5262,6 +5359,11 @@ def main(argv: list[str]) -> None:
             if len(argv) < 3 or not argv[2].isdigit():
                 sys.exit("usage: visual-mode retry <batch number>")
             r = api("POST", f"/retry?batch={int(argv[2])}")
+        elif cmd == "retranscribe":
+            rest = [a for a in argv[2:] if a != "--send"]
+            if not rest or not rest[0].isdigit() or len(rest) > 2 or (len(rest) == 2 and rest[1] not in SPEECH_SERVICES):
+                sys.exit("usage: visual-mode retranscribe <batch number> [mac | whisper | openai] [--send]")
+            return cmd_retranscribe(int(rest[0]), rest[1] if len(rest) == 2 else "", "--send" in argv)
         elif cmd == "auto":
             arg = argv[2] if len(argv) > 2 else "off"
             r = api("POST", f"/auto?seconds={0 if arg == 'off' else int(arg)}")
