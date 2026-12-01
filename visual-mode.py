@@ -3215,6 +3215,7 @@ def run_app() -> None:
                    300: "Every 5 min"}
 
     COMPACT_HEIGHT = 88
+    ACT_SLOW = 0.3  # seconds a clicked action may take before its button shows an hourglass
     WIDGET_MAX_HEIGHT = 322  # everything shown: banner, the agent's status and the history
 
     class VisualModeUI(K.NSObject):
@@ -4055,7 +4056,6 @@ def run_app() -> None:
             self.note_shown = shown
             self.notebox.setState_(1 if shown else 0)
 
-        @objc.python_method
         def onHistRow_(self, sender):
             hist = list(ctl.history)[:4]
             i = int(sender.tag())
@@ -4199,6 +4199,7 @@ def run_app() -> None:
 
             threading.Thread(target=run, daemon=True, name="ui:transcribe again").start()
 
+        @objc.python_method
         def askBranch(self) -> str | None:
             """A small dialog for the branch name or pull request number (#123), with the open pull
             requests and recent branches of the repository Claude runs in as suggestions."""
@@ -4321,13 +4322,13 @@ def run_app() -> None:
 
         @objc.python_method  # a plain Python helper, not an Objective-C selector
         def act(self, button, title, fn):
-            """Run a clicked action off the main thread, but answer the click at once: the button shows
-            `title` until the action is done, and the widget refreshes at full rate meanwhile."""
-            self.acting = (button, title)
-            self.fast_until = now() + 1.5
-            style_button(button, title, "hourglass", K.NSColor.colorWithWhite_alpha_(0.36, 0.95),
-                         K.NSColor.whiteColor(), False)
+            """Run a clicked action off the main thread. The widget refreshes at full rate meanwhile, so the
+            button turns into its new state at once. Only an action that takes longer than ACT_SLOW shows
+            `title` with an hourglass: shown for the few milliseconds most actions take, it was a flicker."""
             clicked = now()
+            self.acting = (button, title, clicked)
+            self.fast_until = clicked + 1.5
+            button.vm_enabled = False  # a second click while it runs does nothing; the look stays
 
             def run():
                 try:
@@ -4335,6 +4336,7 @@ def run_app() -> None:
                 finally:
                     log("ui action done", action=title, took=now() - clicked)
                     self.acting = None
+                    button.vm_key = None  # restyled (and enabled again) by the next refresh
                     self.fast_until = now() + 0.5
 
             threading.Thread(target=run, daemon=True, name=f"ui:{title}").start()
@@ -4493,8 +4495,10 @@ def run_app() -> None:
             style_button(self.drop, "Discard", "trash", neutral_bg if can_send else dim_bg,
                                white if can_send else dim_fg, can_send)
             acting = self.acting
-            if acting:  # a clicked action still runs: keep showing that it is under way
+            if acting and t - acting[2] > ACT_SLOW:  # a clicked action takes a while: show that it is under way
                 style_button(acting[0], acting[1], "hourglass", neutral_bg, white, False)
+            elif acting:
+                acting[0].vm_enabled = False  # restyled above to its current look: still not clickable
             lap("buttons")
 
             # Only what changed goes to AppKit: each call has to win the interpreter lock back from the batch
