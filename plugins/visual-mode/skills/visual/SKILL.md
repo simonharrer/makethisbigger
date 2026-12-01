@@ -57,6 +57,19 @@ the personal copy next to it), and read the skill again before you go on: comman
 update takes effect after `/reload-plugins` or in the next session; say so. `visual-mode watch` prints `VISUAL-MODE NOTE the installed skill is outdated` in that case, and
 the widget shows a banner with an Update button.
 
+## Is visual-mode itself current?
+
+`visual-mode launch` and `visual-mode watch` check whether a newer visual-mode is out (they ask GitHub at most
+every 12 hours) and then print `visual-mode <new> is available (this is <old>)`; the widget shows a banner with
+an Update button. When you see that line, tell the user in one line and offer to update. With their go-ahead,
+run `visual-mode update`: it pulls the new version, updates the skill and plugins, and restarts the widget
+(unless something is being recorded or processed: then it says so, and the widget keeps the old version until
+restarted). Afterwards read the skill again; with the Claude Code plugin, the user runs `/reload-plugins` or
+starts a new session. Do not update in the middle of a recording without asking. `visual-mode version` shows the
+running and the latest version (exit status 1 = a newer one is out). If `update` refuses (a checkout with local
+changes or another branch, or no git checkout), pass on what it says; the installer
+(`curl -fsSL https://visual-mode.com/install.sh | sh`) also updates.
+
 ## Control (shell)
 
 ```
@@ -93,6 +106,8 @@ visual-mode watch [--once | --follow]  # one line per ready batch or error; --on
                           #   --follow never ends on its own (the plugin's monitor runs it)
 visual-mode skill             # is this skill installed and current? (exit status 0 = yes)
 visual-mode skill install [plugin | claude | agents | opencode | <skills folder>]   # install or update it
+visual-mode version           # this version and the latest one (exit status 1 = a newer one is out)
+visual-mode update            # update visual-mode, its skill and plugins; restarts the widget (ask the user first)
 visual-mode status            # JSON state
 visual-mode quit
 ```

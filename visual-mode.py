@@ -65,6 +65,11 @@ Commands:
                            others (~/.agents/skills), the opencode 1.x plugin; without a target, wherever it is installed and for every
                            agent found. With the plugin, the skill is updated through Claude Code
   visual-mode skill show       print the skill (for an agent without skill support: read and follow it)
+  visual-mode version          this version, and whether a newer one is out (exit status 1 = yes)
+  visual-mode update [--force] update to the latest version: pulls the checkout visual-mode runs from, updates
+                           the skill and plugins, and restarts the widget unless something is being recorded.
+                           launch, watch and the widget tell when a newer version is out (asking GitHub at most
+                           every VISUAL_MODE_UPDATE_CHECK_HOURS, 12; 0 = never)
   visual-mode quit             stop the app (unsent content is sent as a recovered batch on next start)
 
 No batch is lost: one recorder runs per recording session and writes 2-second chunks; Send only cuts
@@ -414,7 +419,10 @@ def permission_problems() -> list[dict]:
             skill = skill_problem()
         except OSError:
             skill = None
-        return [{"kind": "skill", "text": skill}] if skill else []
+        if skill:
+            return [{"kind": "skill", "text": skill}]
+        update = update_problem()
+        return [{"kind": "update", "text": update}] if update else []
     try:
         import Quartz
 
@@ -440,6 +448,10 @@ def permission_problems() -> list[dict]:
             skill = None
         if skill:
             problems.append({"kind": "skill", "text": skill})
+    if not problems:
+        update = update_problem()
+        if update:
+            problems.append({"kind": "update", "text": update})
     return problems
 
 
@@ -1223,7 +1235,7 @@ class Controller:
             "claude_msg": self.claude_msg,
             "claude_msg_ago": fmt_ago(self.claude_msg_at) if self.claude_msg_at else None,
             "last_batch": self.last_batch,
-            "build": BUILD_DETAIL, "version": VERSION,
+            "build": BUILD_DETAIL, "version": VERSION, "latest_version": latest_version(),
             "log": str(LOG),
             "ui_tick_age": round(now() - self.ui_tick_at, 1) if self.ui_tick_at else None,
             "widget_frame": [round(v) for v in self.widget_frame],  # x, y (bottom-left), width, height in points
@@ -2457,6 +2469,7 @@ def run_app_tk(plat) -> None:
     print(f"visual-mode running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
     log("app started", pid=os.getpid(), version=VERSION, build=BUILD_DETAIL, screen=ctl.screen and ctl.screen["label"],
         audio=default_audio_device())
+    refresh_latest()  # is a newer visual-mode out? (in the background)
     tick()
     root.mainloop()
 
@@ -2990,6 +3003,7 @@ def run_app() -> None:
             self.banner.addSubview_(self.banner_btn)
             v.addSubview_(self.banner)
             self.permissions_checked = 0.0
+            self.updating = None  # the `visual-mode update` the banner started
 
             # what was sent to the agent: folded away unless opened with this header
             self.histbtn = VisualModeButton.alloc().initWithFrame_(R(8, 156, 240, 17))
@@ -3650,6 +3664,14 @@ def run_app() -> None:
             problems = ctl.permission_problems
             kind = problems[0]["kind"] if problems else "screen"
             log("ui click: permission settings", kind=kind)
+            if kind == "update":  # a newer visual-mode: update it; that restarts the widget when nothing is recorded
+                if self.updating is None or self.updating.poll() is not None:
+                    with (HOME / "app.log").open("a") as out:
+                        self.updating = subprocess.Popen(self_command("update"), stdout=out, stderr=out,
+                                                         stdin=subprocess.DEVNULL, start_new_session=True)
+                    self.banner_text.setStringValue_("Updating visual-mode…")
+                    self.banner_btn.setEnabled_(False)
+                return
             if kind == "skill":  # install or update the agent skill right here
                 try:
                     log("skill install", done=" | ".join(skill_install()))
@@ -3744,8 +3766,9 @@ def run_app() -> None:
                 self.mic_checked = t
                 self.syncMic()
                 self.syncShortcuts()
-            if t - self.permissions_checked > 5:
+            if t - self.permissions_checked > 5 and (self.updating is None or self.updating.poll() is not None):
                 self.permissions_checked = t
+                self.banner_btn.setEnabled_(True)
                 problems = permission_problems()
                 if [p["text"] for p in problems] != [p["text"] for p in ctl.permission_problems]:
                     log("permissions", problems=" | ".join(p["text"] for p in problems) or "none")
@@ -3753,7 +3776,7 @@ def run_app() -> None:
                 self.banner.setHidden_(not problems)
                 if problems:
                     self.banner_text.setStringValue_(" · ".join(p["text"] for p in problems))
-                    self.banner_btn.setTitle_("Update" if problems[0]["kind"] == "skill" else "Settings")
+                    self.banner_btn.setTitle_("Update" if problems[0]["kind"] in ("skill", "update") else "Settings")
             self.syncCompact()
             rec = ctl.recording
             paused = ctl.paused_with_unsent()
@@ -3770,6 +3793,7 @@ def run_app() -> None:
                 self.syncOptions()
             if self.n % 900 == 0:  # every 30 s; fetches at most once a minute, in the background
                 refresh_suggestions()
+                refresh_latest()  # asks GitHub for the latest version at most every UPDATE_CHECK_HOURS
             if getattr(self, "edge_rec", None) != rec:
                 self.edge_rec = rec
                 self.edge.layer().setBorderWidth_(2 if rec else 0.5)
@@ -3916,6 +3940,7 @@ def run_app() -> None:
     print(f"visual-mode running · http://127.0.0.1:{PORT} · data in {HOME} · log {LOG}", flush=True)
     log("app started", pid=os.getpid(), version=VERSION, build=BUILD_DETAIL, screen=ctl.screen and ctl.screen["label"],
         audio=default_audio_device())
+    refresh_latest()  # is a newer visual-mode out? (in the background)
     app.run()
 
 
@@ -4267,6 +4292,166 @@ def cmd_skill(argv: list[str]) -> None:
     print("The skill is active: an agent that reads one of the current copies can use visual-mode.")
 
 
+# -- is this the latest visual-mode, and updating it ------------------------------------------------------------
+
+# The released version is the one in the plugin manifest on GitHub's main branch (CLAUDE.md: raised with every
+# release). Asking for it sends nothing but this request; VISUAL_MODE_UPDATE_CHECK_HOURS=0 turns it off.
+LATEST_URL = os.environ.get("VISUAL_MODE_LATEST_URL", "https://raw.githubusercontent.com/simonharrer/visual-mode/"
+                            "main/plugins/visual-mode/.claude-plugin/plugin.json")
+UPDATE_CHECK_HOURS = float(os.environ.get("VISUAL_MODE_UPDATE_CHECK_HOURS", "12"))
+LATEST_FILE = HOME / "latest.json"  # {"version": "1.1.0", "checked": <time>}: the last answer, so few requests
+INSTALLER = "curl -fsSL https://visual-mode.com/install.sh | sh"
+LATEST = {"busy": False}
+
+
+def version_key(v: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def latest_version(fetch: bool = False, force: bool = False) -> str | None:
+    """The newest released version, or None when unknown. Without fetch only the remembered answer counts; with
+    fetch, GitHub is asked when that answer is older than UPDATE_CHECK_HOURS (always with force)."""
+    try:
+        known = json.loads(LATEST_FILE.read_text())
+    except (OSError, ValueError):
+        known = {}
+    stale = time.time() - float(known.get("checked") or 0) > UPDATE_CHECK_HOURS * 3600
+    if force or (fetch and stale and UPDATE_CHECK_HOURS > 0):
+        try:
+            req = urllib.request.Request(LATEST_URL, headers={"User-Agent": "visual-mode"})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                known["version"] = str(json.loads(r.read()).get("version") or "") or known.get("version")
+        except (OSError, ValueError) as e:  # offline: keep the last answer, ask again after the same while
+            log("update check failed", error=repr(e))
+        known["checked"] = time.time()
+        try:
+            HOME.mkdir(parents=True, exist_ok=True)
+            LATEST_FILE.write_text(json.dumps(known))
+        except OSError:
+            pass
+    return known.get("version") or None
+
+
+def newer_version(fetch: bool = False, force: bool = False) -> str | None:
+    """The released version when it is newer than the running one, else None."""
+    latest = latest_version(fetch, force)
+    if latest and VERSION and version_key(latest) > version_key(VERSION):
+        return latest
+    return None
+
+
+def update_problem() -> str | None:
+    """For the widget's banner: a newer visual-mode, as one short sentence (from the remembered answer)."""
+    newer = newer_version()
+    return f"visual-mode {newer} is out (you have {VERSION})" if newer else None
+
+
+def refresh_latest() -> None:
+    """Ask GitHub in the background, when the last answer is old enough (for the widget)."""
+    if LATEST["busy"] or UPDATE_CHECK_HOURS <= 0:
+        return
+    LATEST["busy"] = True
+
+    def work():
+        try:
+            latest_version(fetch=True)
+        finally:
+            LATEST["busy"] = False
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def update_note() -> str | None:
+    """One line for the agent when a newer visual-mode is out (launch and watch print it)."""
+    newer = newer_version(fetch=True)
+    if not newer:
+        return None
+    return (f"visual-mode {newer} is available (this is {VERSION}): tell the user, and with their go-ahead run "
+            "`visual-mode update`")
+
+
+def self_command(*args: str) -> list[str]:
+    """Run this script's file anew (after an update: the new code, with its own dependencies through uv)."""
+    script = os.path.realpath(__file__)
+    return [sys.executable, script, *args] if WINDOWS else [script, *args]
+
+
+def git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          timeout=120).stdout.strip()
+
+
+def cmd_version() -> None:
+    print(f"visual-mode {VERSION or '(no version)'} ({BUILD_DETAIL})")
+    latest = latest_version(force=True)
+    if not latest:
+        print("Could not ask GitHub for the latest version (offline?)")
+        return
+    if newer_version():
+        print(f"visual-mode {latest} is available. Update with: visual-mode update")
+        sys.exit(1)
+    print("This is the latest version." if version_key(latest) == version_key(VERSION or "0")
+          else f"Newer than the latest release ({latest}).")
+
+
+def cmd_update(force: bool = False) -> None:
+    """Bring visual-mode up to date: pull the checkout it runs from, update the skills and plugins with the new
+    code, and restart the widget when nothing is being recorded."""
+    repo = Path(os.path.realpath(__file__)).parent
+    latest = latest_version(force=True)
+    if latest and not newer_version() and not force:
+        print(f"visual-mode {VERSION} is the latest version.")
+        return
+    if not (repo / ".git").exists():
+        sys.exit(f"visual-mode in {repo} is not a git checkout: update it with the installer:\n  {INSTALLER}")
+    branch = git_out(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    changed = git_out(repo, "status", "--porcelain", "--untracked-files=no")
+    if branch != "main" or changed:
+        sys.exit(f"{repo} is a checkout with {'local changes' if changed else 'branch ' + branch}: "
+                 "update it with git yourself")
+    before = git_out(repo, "rev-parse", "--short", "HEAD")
+    r = subprocess.run(["git", "-C", str(repo), "pull", "--ff-only", "--quiet"], capture_output=True, text=True,
+                       timeout=300)
+    if r.returncode:
+        sys.exit(f"git pull in {repo} failed: {(r.stderr or r.stdout).strip()}\nOr update with the installer:\n"
+                 f"  {INSTALLER}")
+    after = git_out(repo, "rev-parse", "--short", "HEAD")
+    try:
+        new = str(json.loads((repo / "plugins" / "visual-mode" / ".claude-plugin" / "plugin.json").read_text())
+                  .get("version") or "")
+    except (OSError, ValueError):
+        new = ""
+    log("update", before=before, after=after, version=VERSION, new=new)
+    print(f"visual-mode: {VERSION or before} -> {new or after}" if before != after
+          else f"visual-mode: already up to date ({VERSION or before})")
+    # the skills and plugins, with the new code: it knows the new skill and how to install it
+    subprocess.run(self_command("skill", "install"), stdin=subprocess.DEVNULL)
+    if running():
+        try:
+            st = api("GET", "/status", timeout=3)
+        except Exception:  # noqa: BLE001
+            st = {}
+        if before == after:
+            pass
+        elif st.get("recording") or st.get("unsent_seconds") or st.get("sending") or st.get("processing"):
+            print("The widget keeps running the old version while something is recorded or processed: restart it "
+                  "later with `visual-mode quit` and `visual-mode launch`")
+        else:
+            print("Restarting the widget")
+            try:
+                api("POST", "/quit", timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+            for _ in range(50):
+                if not running():
+                    break
+                time.sleep(0.2)
+            subprocess.run(self_command("launch"), stdin=subprocess.DEVNULL)
+    if before != after:
+        print("A coding agent that has the skill loaded should read it again; in Claude Code, run /reload-plugins "
+              "(or start a new session) to load the updated plugin")
+
+
 def running() -> bool:
     try:
         api("GET", "/status", timeout=1)
@@ -4278,6 +4463,9 @@ def running() -> bool:
 def cmd_launch() -> None:
     if running():
         print("visual-mode already running")
+        note = update_note()
+        if note:
+            print(f"Note: {note}")
         return
     HOME.mkdir(parents=True, exist_ok=True)
     log = (HOME / "app.log").open("a")
@@ -4295,6 +4483,9 @@ def cmd_launch() -> None:
         age = ui_tick_age()
         if age is not None and age < 2:
             print(f"visual-mode running (log: {HOME / 'app.log'}, actions: {LOG})")
+            note = update_note()
+            if note:
+                print(f"Note: {note}")
             return
         time.sleep(0.2)
     sys.exit(f"visual-mode is up but its widget does not refresh, see {LOG} and {HOME / 'app.log'}")
@@ -4332,6 +4523,9 @@ def cmd_watch(once: bool = False, follow: bool = False) -> None:
     if any(s["state"] in ("outdated", "old name") for s in skill_status()):
         print("VISUAL-MODE NOTE the installed skill is outdated: run `visual-mode skill install`, then read "
               "the skill again", flush=True)
+    note = update_note()
+    if note:
+        print(f"VISUAL-MODE NOTE {note}", flush=True)
     while True:
         lines = READY.read_text().splitlines()
         printed = False
@@ -4619,6 +4813,10 @@ def main(argv: list[str]) -> None:
             return cmd_watch(once="--once" in argv, follow="--follow" in argv)
         if cmd == "skill":
             return cmd_skill(argv)
+        if cmd in ("version", "--version", "-V"):
+            return cmd_version()
+        if cmd == "update":
+            return cmd_update(force="--force" in argv)
         if cmd == "frames":
             return cmd_frames(argv)
         if cmd == "copy":

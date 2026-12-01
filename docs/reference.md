@@ -15,7 +15,7 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | Display button | Left of the gear: its menu picks the recorded display, or "No screen" to disable recording (the button turns orange then); remembered across restarts |
 | Gear button | Opens the options window (below) |
 | Log | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
-| Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated; its button opens Settings or updates the skill |
+| Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated, or a newer visual-mode is out; its button opens Settings, updates the skill, or updates visual-mode (`visual-mode update`) |
 | Status, right of "Log" | What the tool is doing (sending, processing) and errors; shown folded too |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
 | Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the version (`v1.0.1`, `+` = uncommitted changes; the tooltip has the build time and commit, a click opens that commit on GitHub) and visual-mode.com |
@@ -84,6 +84,10 @@ visual-mode watch [--once | --follow]  one line per ready batch, for the agent t
 visual-mode skill                   is the agent skill installed and current? (exit status 0 = yes)
 visual-mode skill install [plugin|claude|agents|opencode|<folder>]  install or update the skill (plugin: the Claude Code plugin; opencode: its plugin)
 visual-mode skill show              print the skill, for an agent without skill support
+visual-mode version                 this version and the latest release (exit status 1 = a newer one is out)
+visual-mode update [--force]        update to the latest release: git pull in the checkout visual-mode runs
+                                from, update the skill and plugins, restart the widget unless something is
+                                being recorded or processed (see Updates)
 visual-mode quit                    unsent content is sent as a recovered batch on next start
 ```
 
@@ -218,6 +222,22 @@ and drop the text when files are pasted. macOS only for now.
 | `VISUAL_MODE_HOME` | `~/.visual-mode` |
 | `VISUAL_MODE_SHOW_IN_CAPTURES` | unset; `1` lets other screen recorders see the frame and badges (to film a demo) |
 | `VISUAL_MODE_PORT` | `47811` |
+| `VISUAL_MODE_UPDATE_CHECK_HOURS` | `12`: how often visual-mode asks GitHub for the latest version; `0` = never |
+
+## Updates
+
+`visual-mode launch`, `visual-mode watch` and the widget tell you when a newer visual-mode is out: the agent gets
+a line `visual-mode 1.2.0 is available (this is 1.1.0)` and offers to update, and the widget shows a banner with
+an Update button. To know, visual-mode reads the version in the plugin manifest on GitHub
+(`raw.githubusercontent.com`, main branch) at most every 12 hours and remembers the answer in
+`~/.visual-mode/latest.json`; the request carries nothing else. Set `VISUAL_MODE_UPDATE_CHECK_HOURS=0` to turn it
+off.
+
+`visual-mode update` (or the banner's button) pulls the new version into the checkout visual-mode runs from
+(`~/.local/share/visual-mode` after the installer), updates the skill and plugins for every agent, and restarts
+the widget, unless something is being recorded or processed. A checkout with local changes or on another branch
+is left alone. A coding agent should read the skill again afterwards; in Claude Code, run `/reload-plugins`.
+Running the installer again updates too, including the Homebrew tools.
 
 ## visual-mode stays out of the picture
 

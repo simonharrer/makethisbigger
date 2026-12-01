@@ -30,7 +30,8 @@ For macOS with [Homebrew](https://brew.sh) (tested on Apple Silicon). The [insta
 5. installs the skill for other coding agents (`~/.agents/skills`: Codex, Gemini CLI, opencode, GitHub Copilot
    CLI, …), and for opencode 1.x its plugin
 
-Run it again to update. You can also [install by hand](docs/reference.md#install-by-hand), and there is an
+To update, run `visual-mode update` (your agent and the widget tell you when a new version is out), or run the
+installer again. You can also [install by hand](docs/reference.md#install-by-hand), and there is an
 experimental [Windows version](docs/reference.md#windows-experimental).
 
 ### As a Claude Code plugin
