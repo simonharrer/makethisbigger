@@ -1,0 +1,321 @@
+"""Tests for the parts of visual-mode.py that need no screen, microphone or widget.
+
+    uv run --with pytest pytest tests
+
+The data folder is a temporary one (VISUAL_MODE_HOME), so the tests never touch ~/.visual-mode.
+"""
+
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+os.environ["VISUAL_MODE_HOME"] = tempfile.mkdtemp(prefix="visual-mode-test-")
+os.environ.pop("OPENAI_API_KEY", None)
+_spec = importlib.util.spec_from_file_location("visual_mode", Path(__file__).parent.parent / "visual-mode.py")
+vm = importlib.util.module_from_spec(_spec)
+sys.modules["visual_mode"] = vm
+_spec.loader.exec_module(vm)
+
+
+# -- what whisper makes up ----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", [
+    "Untertitel im Auftrag des ZDF für funk, 2017",
+    "Untertitel von Stephanie Geiges",
+    "Untertitelung aufgrund der Amara.org-Community",
+    "Subtitles by the Amara.org community",
+    "Субтитры сделал DimaTorzok",
+    "ご視聴ありがとうございました",
+    "Vielen Dank.",
+    "Thank you.",
+    "[Musik]",
+    "(applause)",
+    "   ",
+])
+def test_made_up_text_is_junk(text):
+    assert vm.is_junk(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Die Untertitel hier sind zu klein.",
+    "Mach die Untertitel größer",
+    "Das ZDF-Logo fehlt",
+    "Die Untertitel von diesem Video sind zu klein",
+    "Vielen Dank, das sieht jetzt viel besser aus.",
+    "Make this button bigger.",
+])
+def test_what_was_said_is_kept(text):
+    assert not vm.is_junk(text)
+
+
+def test_collapse_loops_keeps_the_first_of_three_repeats():
+    res = [(0, 1, "Das ist ein Satz. Das ist ein Satz. Das ist ein Satz."), (1, 2, "Und weiter.")]
+    assert vm.collapse_loops(res) == [(0, 1, "Das ist ein Satz."), (1, 2, "Und weiter.")]
+
+
+def test_collapse_loops_across_segments():
+    res = [(0, 1, "Hier ist ein Fehler."), (1, 2, "Hier ist ein Fehler."), (2, 3, "Hier ist ein Fehler."),
+           (3, 4, "Und hier nicht.")]
+    assert vm.collapse_loops(res) == [(0, 1, "Hier ist ein Fehler."), (3, 4, "Und hier nicht.")]
+
+
+def test_collapse_loops_leaves_two_repeats():
+    res = [(0, 1, "Das hier ist zu klein."), (1, 2, "Das hier ist zu klein.")]
+    assert vm.collapse_loops(res) == res
+
+
+# -- times for OpenAI's sentences -----------------------------------------------------------------------------------
+
+def words_of(*timed):
+    """("So", 0.0) pairs -> [(from, to, word)]: each word 0.3 s long, or until the next one starts."""
+    return [(t, min(t + 0.3, timed[k + 1][1]) if k + 1 < len(timed) else t + 0.3, w)
+            for k, (w, t) in enumerate(timed)]
+
+
+def test_sentences_take_the_times_of_their_words():
+    words = words_of(("So", 0.1), ("hier", 0.4), ("ist", 0.6), ("es.", 0.8),
+                     ("Warum", 5.0), ("ist", 5.2), ("das", 5.4), ("so?", 5.6))
+    placed, timed = vm.place_sentences([(0.0, 30.0, "So hier ist es. Warum ist das so?")], words)
+    assert timed
+    assert [(round(a, 1), round(b, 1), x) for a, b, x in placed] == [
+        (0.1, 1.1, "So hier ist es."), (5.0, 5.9, "Warum ist das so?")]
+
+
+def test_words_heard_differently_only_lose_their_own_time():
+    words = words_of(("Dieses", 2.0), ("Team", 2.4), ("ist", 2.8), ("komisch", 3.0), ("eingerückt.", 3.4),
+                     ("Bitte", 9.0), ("ändern.", 9.3))
+    placed, timed = vm.place_sentences([(0.0, 20.0, "Dieses Thema ist seltsam eingerückt. Bitte ändern.")], words)
+    assert timed
+    assert (round(placed[0][0], 1), round(placed[1][0], 1)) == (2.0, 9.0)
+
+
+def test_a_sentence_not_heard_stays_between_its_neighbours():
+    words = words_of(("Erster", 1.0), ("Satz", 1.3), ("hier.", 1.6), ("Dritter", 8.0), ("Satz", 8.3), ("da.", 8.6))
+    placed, timed = vm.place_sentences([(0.0, 10.0, "Erster Satz hier. Ganz anderes. Dritter Satz da.")], words)
+    assert timed
+    a, b, text = placed[1]
+    assert text == "Ganz anderes."
+    assert placed[0][1] <= a <= b <= placed[2][0]
+
+
+def test_without_words_the_times_are_estimated():
+    placed, timed = vm.place_sentences([(10.0, 20.0, "Eins zwei. Drei vier.")], [])
+    assert not timed
+    assert placed == [(10.0, 15.0, "Eins zwei."), (15.0, 20.0, "Drei vier.")]
+
+
+def test_too_few_matching_words_estimate_too():
+    words = words_of(("völlig", 1.0), ("andere", 2.0), ("Wörter", 3.0))
+    placed, timed = vm.place_sentences([(0.0, 4.0, "Hier steht etwas ganz anderes.")], words)
+    assert not timed
+    assert placed == [(0.0, 4.0, "Hier steht etwas ganz anderes.")]
+
+
+# -- cutting the sound for OpenAI -----------------------------------------------------------------------------------
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_speech_pieces_cut_at_the_longest_pause(tmp_path, monkeypatch):
+    monkeypatch.setattr(vm, "FFMPEG", shutil.which("ffmpeg"))
+    # tone 0-14 s, a pause of 1.5 s, tone to 22.5 s, a pause of 0.5 s, tone to 40 s
+    wav = tmp_path / "speech.wav"
+    tone = "sine=frequency=300:sample_rate=16000"
+    parts = [(tone, 14), ("anullsrc=r=16000:cl=mono", 1.5), (tone, 7), ("anullsrc=r=16000:cl=mono", 0.5),
+             (tone, 17)]
+    args = []
+    for src, sec in parts:
+        args += ["-f", "lavfi", "-t", str(sec), "-i", src]
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args, "-filter_complex",
+                    f"concat=n={len(parts)}:v=0:a=1", "-ac", "1", str(wav)], check=True)
+    pieces = vm.speech_pieces(wav, 40.0)
+    assert len(pieces) == 2
+    assert pieces[0][0] == 0.0 and 14.0 < pieces[0][1] < 15.5  # in the long pause, not the short one
+    assert pieces[1] == (pieces[0][1], 40.0)
+
+
+# -- shortcuts ----------------------------------------------------------------------------------------------------
+
+def test_parse_shortcut():
+    code, flags, text = vm.parse_shortcut("Alt + Ctrl + R")
+    assert (code, text) == (vm.KEY_CODES["r"], "ctrl+alt+r")
+    assert flags == vm.KEY_MODIFIERS["ctrl"] | vm.KEY_MODIFIERS["alt"]
+    assert vm.parse_shortcut("f13")[2] == "f13"
+    assert vm.parse_shortcut("off") is None
+    assert vm.parse_shortcut("") is None
+
+
+@pytest.mark.parametrize("text", ["r", "ctrl+ä", "hyper+r"])
+def test_parse_shortcut_refuses(text):
+    with pytest.raises(ValueError):
+        vm.parse_shortcut(text)
+
+
+# -- a batch: timeline and the widget's batch window ----------------------------------------------------------------
+
+T0 = 1_800_000_000.0
+
+
+def a_batch(folder: Path) -> dict:
+    frames = folder / "frames"
+    return {
+        "no": 7, "t0": T0, "t1": T0 + 30, "deliver": {"mode": "pr"},
+        "info": ["- Recorded: 0:30", "- Transcribed with Whisper Large v3 turbo, on this Mac"],
+        "transcribed_with": "Whisper Large v3 turbo, on this Mac",
+        # whisper cuts a long sentence into lines: the window shows it whole again
+        "speech": [[T0 + 2, T0 + 4, "Dieser Knopf ist viel"], [T0 + 4, T0 + 6, "zu klein."],
+                   [T0 + 9, T0 + 11, "Und hier fehlt ein Titel."]],
+        "moments": [
+            {"t": T0 + 3, "kind": "point", "speech": 0, "dwell": 1.2, "app": "Safari",
+             "img": {"pt": [100, 200], "on_screen": True, "zoom": str(frames / "m01_zoom.jpg"),
+                     "full": str(frames / "m01_full.jpg")}},
+            {"t": T0 + 20, "kind": "click", "speech": None, "dwell": 0, "app": "Safari", "no_change": True,
+             "img": {"pt": [5, 5], "on_screen": True, "full": str(frames / "m02_full.jpg")}},
+            {"t": T0 + 29, "kind": "end", "speech": None, "dwell": 0, "app": "",
+             "img": {"pt": None, "on_screen": False, "full": str(frames / "m03_full.jpg")}},
+        ],
+    }
+
+
+def test_timeline_md():
+    md = vm.timeline_md(a_batch(Path("/b/0007")))
+    assert md.startswith("# visual-mode batch 7\n")
+    assert '- [0:02] SAID: "Dieser Knopf ist viel"' in md
+    assert "  - point @ 0:03 · cursor at (100, 200) pt · rested 1.2s · app: Safari" in md
+    assert "    zoom: /b/0007/frames/m01_zoom.jpg" in md
+    assert "- [0:20] CLICK" in md and "no visible change on screen" in md
+    assert "- [0:29] END STATE" in md and "cursor not recorded" in md
+    assert "- Deliver:" in md
+    assert md.rstrip().endswith("Dieser Knopf ist viel zu klein. Und hier fehlt ein Titel.")
+
+
+def test_timeline_md_for_a_chat_leaves_out_deliver():
+    md = vm.timeline_md(a_batch(Path("/b/0007")), refs=lambda img: ["[frame]"], paste=True)
+    assert "- Deliver:" not in md and "one attached image" in md and "    [frame]" in md
+
+
+def test_batch_summary():
+    d = vm.BATCHES / "0007-20270115-100000"
+    d.mkdir(parents=True)
+    (d / "batch.json").write_text(json.dumps(a_batch(d)))
+    (d / "timeline.md").write_text("…")
+    s = vm.batch_summary(7)
+    assert s["model"] == "Transcribed with Whisper Large v3 turbo, on this Mac"
+    assert s["speech"] == [("0:02", "Dieser Knopf ist viel zu klein."), ("0:09", "Und hier fehlt ein Titel.")]
+    assert [(i["at"], i["text"], len(i["shots"])) for i in s["items"]] == [
+        ("0:02", "Dieser Knopf ist viel zu klein.", 1), ("0:09", "Und hier fehlt ein Titel.", 0),
+        ("0:20", "", 1), ("0:29", "", 1)]
+    assert s["timeline"] and not s["again"]
+    assert "Recorded: 0:30" in s["head"]
+
+
+def test_batch_summary_of_a_missing_batch():
+    assert vm.batch_summary(999, "processing")["note"] == "Processing…"
+    assert vm.batch_summary(999)["note"] == "This batch is gone (deleted)"
+
+
+# -- OpenAI: refusals that stop it until the key changes -------------------------------------------------------------
+
+def refuse(code, body):
+    def urlopen(*a, **k):
+        raise urllib.error.HTTPError(vm.OPENAI_URL, code, "refused", {}, io.BytesIO(json.dumps(body).encode()))
+    return urlopen
+
+
+@pytest.fixture
+def a_key(monkeypatch, tmp_path):
+    key = {"value": "sk-test-one"}
+    monkeypatch.setattr(vm, "openai_key", lambda: key["value"])
+    wav = tmp_path / "x.wav"
+    wav.write_bytes(b"RIFF")
+    yield key, wav
+    vm.OPENAI_BLOCK.unlink(missing_ok=True)
+
+
+def test_no_credits_is_a_refusal(monkeypatch, a_key):
+    _, wav = a_key
+    monkeypatch.setattr(vm.urllib.request, "urlopen", refuse(429, {"error": {
+        "message": "You have no credits remaining.", "code": "insufficient_quota"}}))
+    with pytest.raises(vm.OpenAIRefused) as e:
+        vm.openai_request(wav, [], "")
+    assert e.value.reason == "no credits left"
+    assert "You have no credits remaining." in str(e.value)
+
+
+def test_a_wrong_key_is_a_refusal(monkeypatch, a_key):
+    _, wav = a_key
+    monkeypatch.setattr(vm.urllib.request, "urlopen", refuse(401, {"error": {"message": "Incorrect API key"}}))
+    with pytest.raises(vm.OpenAIRefused) as e:
+        vm.openai_request(wav, [], "")
+    assert e.value.reason == "the key is not valid"
+
+
+def test_a_busy_openai_is_not_a_refusal(monkeypatch, a_key):
+    _, wav = a_key
+    monkeypatch.setattr(vm.urllib.request, "urlopen", refuse(429, {"error": {
+        "message": "Rate limit reached", "code": "rate_limit_exceeded"}}))
+    with pytest.raises(RuntimeError) as e:
+        vm.openai_request(wav, [], "")
+    assert not isinstance(e.value, vm.OpenAIRefused)
+
+
+def test_blocked_until_the_key_changes(monkeypatch, a_key):
+    key, _ = a_key
+    monkeypatch.setattr(vm, "picked_speech", lambda: "openai")
+    vm.block_openai("no credits left")
+    assert vm.openai_blocked() == "no credits left"
+    assert vm.speech_service() == "whisper"
+    assert "sk-test" not in vm.OPENAI_BLOCK.read_text()  # only a fingerprint of the key is written down
+    key["value"] = "sk-test-two"
+    assert vm.openai_blocked() == ""
+    assert vm.speech_service() == "openai"
+
+
+def test_unblocked_by_a_test_that_works(monkeypatch, a_key):
+    monkeypatch.setattr(vm, "openai_request", lambda *a: ("", None))
+    vm.block_openai("no credits left")
+    if shutil.which("ffmpeg"):
+        monkeypatch.setattr(vm, "FFMPEG", shutil.which("ffmpeg"))
+        assert vm.openai_test()[0]
+        assert vm.openai_blocked() == ""
+
+
+# -- words that point ---------------------------------------------------------------------------------------------
+
+def test_whisper_words_joins_the_pieces_of_a_word():
+    segments = [{"text": " hier ist es komisch", "tokens": [
+        {"text": "[_BEG_]", "offsets": {"from": 0, "to": 0}},
+        {"text": " hier", "offsets": {"from": 190, "to": 520}},
+        {"text": " ist", "offsets": {"from": 520, "to": 780}},
+        {"text": " kom", "offsets": {"from": 4650, "to": 4700}},
+        {"text": "isch", "offsets": {"from": 4700, "to": 4920}},
+        {"text": "[_TT_250]", "offsets": {"from": 5000, "to": 5000}}]}]
+    assert vm.whisper_words(segments) == [(0.19, 0.52, "hier"), (0.52, 0.78, "ist"), (4.65, 4.92, "komisch")]
+
+
+SPEECH = [(T0 + 0, T0 + 3, "Schau mal hier, das ist zu klein."), (T0 + 4, T0 + 6, "Und das da ist falsch."),
+          (T0 + 7, T0 + 9, "Dann ist es gut.")]
+
+
+def test_strong_cues_always_count():
+    words = [(T0 + 0.1, T0 + 0.4, "Schau"), (T0 + 1.0, T0 + 1.3, "hier,"), (T0 + 1.5, T0 + 1.7, "das")]
+    assert vm.spoken_cues(words, SPEECH, []) == [(T0 + 0.1, "schau", 0), (T0 + 1.0, "hier", 0)]
+
+
+def test_weak_cues_count_only_with_a_screen_change():
+    words = [(T0 + 4.8, T0 + 5.0, "da")]
+    assert vm.spoken_cues(words, SPEECH, []) == []
+    assert vm.spoken_cues(words, SPEECH, [{"start": T0 + 5.5}]) == [(T0 + 4.8, "da", 1)]
+    assert vm.spoken_cues(words, SPEECH, [{"start": T0 + 7.0}]) == []
+
+
+def test_a_cue_goes_to_the_nearest_sentence_that_has_the_word():
+    speech = [(T0 + 0, T0 + 3, "Warum ist das so?"), (T0 + 3.2, T0 + 5, "Ich verstehe das ja hier.")]
+    assert vm.spoken_cues([(T0 + 3.0, T0 + 3.1, "hier")], speech, []) == [(T0 + 3.0, "hier", 1)]

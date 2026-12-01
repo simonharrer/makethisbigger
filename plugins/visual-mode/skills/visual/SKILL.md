@@ -12,7 +12,8 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 - `SAID: "..."` lines (transcript from whisper on the Mac, or the Mac's own recognizer or OpenAI if the user picked one; any language,
   wall-clock aligned)
 - for each sentence: where the cursor rested or clicked while it was said, as a `zoom` crop and a `full` frame,
-  both with a red ring around the cursor tip
+  both with a red ring around the cursor tip; `said "here"` on a moment means the user said a pointing word
+  ("here", "look", "hier", or "this" while the screen changed) right then: that moment is what the word means
 - standalone `CLICK`s (navigation context) and an `END STATE` frame (how the screen looks at the end of the batch)
 - for each click, an `after` frame with what the click changed, or `no visible change on screen within 1.5 s`
   (a click that did nothing can be the bug the user means)

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>/visual compared with Scrawl</title>
+<meta name="description" content="/visual and Scrawl both turn talking and pointing at your screen into something a coding agent can act on. How they differ: a running session with batches versus one capture per shortcut, pointing versus drawing, and where the speech is transcribed.">
+<meta name="robots" content="index, follow">
+<meta name="author" content="Simon Harrer">
+<link rel="canonical" href="https://visual-mode.com/vs-scrawl/">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#0c0b0b">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="visual-mode.com">
+<meta property="og:title" content="/visual compared with Scrawl">
+<meta property="og:description" content="Two open-source tools that show a coding agent what you mean. How they differ, and when to pick which.">
+<meta property="og:url" content="https://visual-mode.com/vs-scrawl/">
+<meta property="og:image" content="https://visual-mode.com/assets/social-card.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="../assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  .compare { padding-block: clamp(28px, 6vw, 72px); }
+  .compare h1 { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: clamp(40px, 6vw, 72px); line-height: 1.05; margin-bottom: 20px; }
+  .compare h2 { font-size: clamp(22px, 2.4vw, 28px); margin: 56px 0 16px; }
+  .compare p, .compare li { color: var(--soft); max-width: 72ch; line-height: 1.6; }
+  .compare p + p { margin-top: 12px; }
+  .compare ul { padding-left: 20px; }
+  .compare li + li { margin-top: 8px; }
+  .compare ul + p { margin-top: 16px; }
+  .compare b { color: var(--ink); }
+  .compare a { color: var(--ink); }
+  .table { overflow-x: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--line); line-height: 1.5; }
+  tr:last-child td { border-bottom: 0; }
+  thead th { color: var(--muted); font-weight: 500; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; background: var(--panel); }
+  tbody th { color: var(--ink); font-weight: 500; width: 18%; }
+  td { color: var(--soft); width: 41%; }
+  .fine { color: var(--muted); font-size: 14px; margin-top: 40px; }
+</style>
+<script defer src="https://cloud.umami.is/script.js" data-website-id="f9e2ac70-46d7-4293-8c31-76a94aecc902" data-domains="visual-mode.com,www.visual-mode.com"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top wrap">
+  <a class="mark" href="../" aria-label="/visual, home"><img src="../favicon.svg" alt="" width="38" height="38"><span>/visual</span></a>
+  <nav aria-label="Main">
+    <a href="../#how">How it works</a>
+    <a href="../#faq">Questions</a>
+    <a class="pill" href="https://github.com/simonharrer/visual-mode" data-umami-event="github" data-umami-event-placement="nav">GitHub</a>
+    <a class="pill primary" href="../#install" data-umami-event="install-cta">Install</a>
+  </nav>
+</header>
+
+<main id="main" class="compare wrap">
+  <p class="eyebrow">Comparison</p>
+  <h1>/visual compared with Scrawl</h1>
+  <p><a href="https://scrawl.kitlangton.com">Scrawl</a> by Kit Langton and /visual solve the same problem: describing
+    a place on the screen in words is slow, so you talk and point instead, and a coding agent gets the transcript
+    with the frames that show what you meant. Both are open source under the MIT licence, both run on the Mac, and
+    both give the agent a command to look closer at a moment (<code>scrawl zoom --at</code>,
+    <code>visual-mode frames --at</code>, each also by a phrase you said). They differ in how a session flows.</p>
+
+  <h2>The main difference</h2>
+  <p><b>Scrawl makes one capture per shortcut.</b> Press ⌥⇧S, talk, click and draw, press ⌥⇧S again: the capture
+    lands on the clipboard (a contact sheet and a summary), and ⌥⇧V pastes it into the agent or any other app. It
+    can also send a capture straight to an OpenCode session.</p>
+  <p><b>/visual runs a session.</b> You start it from your agent with <code>/visual</code>, press Record and keep
+    talking. Each press of Implement (or every few minutes, with automatic sending) cuts a batch, and the agent picks it up on its own,
+    changes the code and reports back in the widget while you go on recording. You pick where its changes go: a pull
+    request per batch, commits on main, or one branch.</p>
+
+  <h2>Side by side</h2>
+  <div class="table">
+    <table>
+      <thead><tr><th scope="col"></th><th scope="col">/visual</th><th scope="col">Scrawl</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Flow</th>
+          <td>A running session: record, Implement, keep recording; each batch goes to the agent by itself</td>
+          <td>One capture per shortcut press, pasted with ⌥⇧V or sent to OpenCode</td></tr>
+        <tr><th scope="row">How you show</th>
+          <td>Pointing: where the cursor rests or clicks during each sentence, marked with a red ring</td>
+          <td>Clicks, freehand ink (⇧-drag) and numbered pins (⇧-click), and spoken cues such as “here” or “look”</td></tr>
+        <tr><th scope="row">What is recorded</th>
+          <td>A whole display (you pick which)</td>
+          <td>An area, a window, a screen, or a cabled iPhone; ScrawlKit records inside iOS apps</td></tr>
+        <tr><th scope="row">What the agent gets</th>
+          <td><code>timeline.md</code>: each sentence with a zoomed and a full frame of where you pointed, what clicks
+            changed, messages shown only briefly, the end state</td>
+          <td><code>summary.md</code> with a time-aligned transcript and timeline, a contact sheet, full-size keyframes,
+            and <code>scrawl.json</code></td></tr>
+        <tr><th scope="row">Transcription</th>
+          <td>whisper.cpp on your Mac (default), the Mac’s own speech recognition (macOS 26), or OpenAI with your own
+            key</td>
+          <td>Always on the device: the Mac’s speech recognition, or a local model through the Hex app or a command
+            of your own</td></tr>
+        <tr><th scope="row">Agents</th>
+          <td>A plugin for Claude Code (with a monitor that hands over each batch), Codex and GitHub Copilot; the skill
+            for opencode, Gemini CLI and others</td>
+          <td>A skill for Claude Code, OpenCode, Codex and others; anything that takes a paste</td></tr>
+        <tr><th scope="row">Platforms</th>
+          <td>macOS with Homebrew (tested on Apple silicon); Windows experimental</td>
+          <td>macOS 15 or later on Apple silicon; a Windows preview</td></tr>
+        <tr><th scope="row">Install</th>
+          <td>One line in the terminal; a Python tool run with uv, plus whisper.cpp and ffmpeg</td>
+          <td>A native app (DMG or Homebrew cask) that updates itself</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>When to pick which</h2>
+  <ul>
+    <li><b>Pick /visual</b> for a longer session in which you go through a product and want each remark carried out
+      while you keep going: reviewing an app in a call with each improvement as its own pull request, building a
+      feature in one branch as you decide, or polishing details on your own.</li>
+    <li><b>Pick Scrawl</b> for a single, quick capture to paste anywhere, when you want to draw on the screen, record
+      only an area or a window, or show an iPhone app.</li>
+  </ul>
+  <p>The two do not get in each other’s way: both can be installed side by side.</p>
+
+  <p class="fine">Compared in December 2026, with /visual 1.6 and Scrawl 0.3.15, from
+    <a href="https://github.com/kitlangton/scrawl#readme">Scrawl’s README</a> and its website. Something out of date
+    or wrong? <a href="https://github.com/simonharrer/visual-mode/issues">Open an issue</a>.</p>
+</main>
+
+<footer class="foot wrap">
+  <a class="mark small" href="../" aria-label="/visual, home"><img src="../favicon.svg" alt="" width="28" height="28"><span>/visual</span></a>
+  <p>An independent open-source project under the MIT licence. Scrawl is a project of Kit Langton, not affiliated with /visual. Claude and Claude Code are trademarks of Anthropic. This page sets no cookies. Visits are counted with <a href="https://umami.is">Umami</a>, without cookies and without profiles of single visitors.</p>
+  <p><a href="https://simonharrer.com/legal.html">Imprint</a></p>
+</footer>
+</body>
+</html>

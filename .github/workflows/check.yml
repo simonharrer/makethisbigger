@@ -1,0 +1,58 @@
+# Tests visual-mode.py, validates the plugin and its marketplace, and checks the rule in CLAUDE.md: a change under
+# plugins/visual-mode/ comes with a higher version in its plugin.json (or it does not reach people who have it).
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Tests
+        run: uv run --python 3.12 --with pytest pytest tests -q -rs
+
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate the plugin and the marketplace
+        run: |
+          npm install -g --silent @anthropic-ai/claude-code
+          claude plugin validate plugins/visual-mode
+          claude plugin validate .
+      - name: A changed plugin has a higher version
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          manifest=plugins/visual-mode/.claude-plugin/plugin.json
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] \
+             || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "Nothing to compare with"; exit 0
+          fi
+          if git diff --quiet "$BASE" HEAD -- plugins/visual-mode; then
+            echo "The plugin did not change"; exit 0
+          fi
+          old=$(git show "$BASE:$manifest" | jq -r .version)
+          new=$(jq -r .version "$manifest")
+          highest=$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)
+          if [ "$old" = "$new" ] || [ "$highest" != "$new" ]; then
+            echo "::error file=$manifest::plugins/visual-mode/ changed, but its version went from $old to $new: raise it (see CLAUDE.md)"
+            exit 1
+          fi
+          echo "Version $old -> $new"

@@ -20,3 +20,12 @@ does not reach people who already have the plugin.
 - The same version is visual-mode's own: the widget shows it at the bottom left (`v1.0.1`, read from
   `plugin.json`). So raise it for a release of `visual-mode.py` too, even when the plugin did not change.
 - Check with `claude plugin validate plugins/visual-mode` and `claude plugin validate .` before pushing.
+  GitHub Actions (`.github/workflows/check.yml`) does it too, and fails when `plugins/visual-mode/` changed but its
+  version did not go up.
+
+## Tests
+
+`uv run --with pytest pytest tests` runs `tests/test_visual_mode.py`: the parts of `visual-mode.py` that need no
+screen, microphone or widget (transcript cleanup, sentence times, the timeline, the batch window's content,
+shortcuts, OpenAI's refusals). They use a temporary data folder, never `~/.visual-mode`. Add a test with a fix
+there.

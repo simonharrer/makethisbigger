@@ -93,6 +93,8 @@ Every action is logged to ~/.visual-mode/visual-mode.log.
 from __future__ import annotations
 
 import bisect
+import difflib
+import hashlib
 import json
 import math
 import os
@@ -452,6 +454,13 @@ def permission_problems() -> list[dict]:
                 problems.append({"kind": "microphone", "text": "Allow the Microphone for the app visual-mode runs in"})
         except Exception as e:  # noqa: BLE001
             log("permission check failed", what="microphone", error=repr(e))
+    try:
+        blocked = picked_speech() == "openai" and openai_key() and openai_blocked()
+    except Exception as e:  # noqa: BLE001
+        blocked = ""
+        log("openai check failed", error=repr(e))
+    if blocked:
+        problems.append({"kind": "openai", "text": f"OpenAI: {blocked}, using whisper. Test the key when fixed"})
     if SCK["failed"] and not problems:
         problems.append({"kind": "screen", "text": "Screen capture falls back: visual-mode shows in the video"})
     if not problems:
@@ -796,6 +805,7 @@ class Controller:
         self.last_batch: dict | None = None
         self.history: deque = deque(maxlen=20)  # newest first: sent batches and their fate
         self.busy = 0
+        self.child: subprocess.Popen | None = None  # the process making the current batch (process_in_child)
         self.want_options = False  # `visual-mode options`: the widget shows the options window
         self.want_batch: int | None = None  # `visual-mode show <n>`: the widget shows the batch window
         self.batch_no = self._next_batch_no()
@@ -1241,7 +1251,7 @@ class Controller:
                 if "parts" not in job:
                     job["parts"] = self._parts(job)
                 save_job(job, d)
-                result = process_batch(job, d)
+                result = self._process(job, d)
                 log("batch done", batch=job["no"], skipped=bool(result.get("skipped")),
                     moments=result.get("moments"))
                 with self.lock:
@@ -1262,17 +1272,40 @@ class Controller:
                 log_exc("batch processing failed", e, batch=job["no"])
                 kept = not job.get("from_video") and keep_raw(job, d)
                 hint = f"; raw video kept, retry with: visual-mode retry {job['no']}" if kept else ""
+                why = str(e) if isinstance(e, BatchFailed) else f"{type(e).__name__}: {e}"
                 if job.get("from_video"):
-                    emit({"batch": job["no"], "error": f"transcribing again failed: {type(e).__name__}: {e}",
+                    emit({"batch": job["no"], "error": f"transcribing again failed: {why}",
                           "retranscribed": True, "send": bool(job.get("send")), "t": now()})
                 else:
-                    emit({"batch": job["no"], "error": f"{type(e).__name__}: {e}{hint}", "t": now()})
+                    emit({"batch": job["no"], "error": f"{why}{hint}", "t": now()})
                 job["entry"]["state"] = "failed"
                 self.status = f"Batch {job['no']} failed: {e}"[:140]
                 if kept and not job.get("retry"):
                     self._consume(job["t1"])
             finally:
                 self.busy -= 1
+
+    def _process(self, job: dict, d: Path) -> dict:
+        """process_batch in a process of its own (`visual-mode.py process-batch`): the frames, ffmpeg and the
+        transcription then do not hold the widget's Python while it draws."""
+        global _last_language
+        work = d / "process.json"
+        work.write_text(json.dumps({"job": {k: v for k, v in job.items() if k not in ("entry", "recs")}, "dir": str(d),
+                                    "language": _last_language}, ensure_ascii=False))
+        with (HOME / "app.log").open("a") as out:
+            self.child = subprocess.Popen([sys.executable, os.path.realpath(__file__), "process-batch", str(work)],
+                                          stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+            code = self.child.wait()
+        self.child = None
+        try:
+            done = json.loads(work.read_text())
+        except (OSError, ValueError):
+            done = {}
+        work.unlink(missing_ok=True)
+        if "result" not in done:
+            raise BatchFailed(done.get("error") or f"the batch process ended with code {code} (see app.log)")
+        _last_language = done.get("language") or _last_language
+        return done["result"]
 
     def state(self) -> dict:
         t = now()
@@ -1323,7 +1356,42 @@ class Controller:
             rec, self.rec, self.recording = self.rec, None, False
         if rec:
             rec.stop()
+        child = self.child
+        if child and child.poll() is None:  # unfinished, it is made again from the recording at the next start
+            log("shutdown: stopping the batch process", pid=child.pid)
+            child.terminate()
         self.wait_stopped()  # paused just before: its last chunk is still being written
+
+
+class BatchFailed(RuntimeError):
+    """The batch process failed; the message already names the error."""
+
+
+def cmd_process_batch(path: str) -> None:
+    """The batch process (Controller._process): make the batch the file names, and write the result into it.
+    Ends when the widget that started it ends."""
+    global _last_language
+    threading.current_thread().name = "batch"
+    work = Path(path)
+    task = json.loads(work.read_text())
+    _last_language = task.get("language")
+    parent = os.getppid()
+
+    def orphaned():
+        while True:
+            time.sleep(1)
+            if os.getppid() != parent:
+                log("batch process: the widget ended, stopping", batch=task["job"].get("no"))
+                os._exit(1)
+
+    threading.Thread(target=orphaned, daemon=True, name="batch:parent").start()
+    try:
+        result = process_batch(task["job"], Path(task["dir"]))
+        work.write_text(json.dumps({"result": result, "language": _last_language}, ensure_ascii=False))
+    except Exception as e:  # noqa: BLE001
+        log_exc("batch process failed", e, batch=task["job"].get("no"))
+        work.write_text(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
+        sys.exit(1)
 
 
 def save_job(job: dict, d: Path) -> None:
@@ -1396,7 +1464,16 @@ HALLUCINATIONS = {
 }
 
 
+# Subtitle credits whisper invents on near-silence ("Untertitel im Auftrag des ZDF für funk, 2017", "Untertitel
+# von Stephanie Geiges", "Subtitles by the Amara.org community", "Субтитры сделал DimaTorzok"): a segment that is
+# nothing but such a credit. A sentence that only mentions subtitles or the ZDF is what someone said.
+SUBTITLE_CREDIT = re.compile(r"(untertitel\w*|subtitles?|субтитр\w*|редактор субтитров|copyright)\b.*"
+                             r"(zdf|amara\W*org|im auftrag|geiges|dimatorzok|синецкая|егорова|wdr)\b.*")
+
+
 def is_junk(text: str) -> bool:
+    """A segment whisper made up rather than heard: a sound note ("[Musik]"), a sign-off on its own ("Vielen
+    Dank.") or a subtitle credit. Only for whisper: the Mac and OpenAI do not invent these."""
     t = text.strip()
     if not t:
         return True
@@ -1405,9 +1482,9 @@ def is_junk(text: str) -> bool:
     low = re.sub(r"[^\w\s]", "", t.lower()).strip()
     if low in HALLUCINATIONS:
         return True
-    # "ご視聴ありがとうございました" = "thanks for watching": whisper's favourite invention on near-silence
-    return any(k in low for k in ("untertitel", "amaraorg", "zdf", "subtitles by", "ご視聴ありがとうございました",
-                                     "субтитр", "dimatorzok"))  # Russian subtitle credits, likewise invented
+    if "ご視聴ありがとうございました" in t and len(t) < 30:  # "thanks for watching", whisper's favourite
+        return True
+    return len(t) < 90 and bool(SUBTITLE_CREDIT.fullmatch(t.lower()))
 
 
 def has_sound(video: Path) -> bool:
@@ -1669,12 +1746,29 @@ def run_whisper(wav: Path, out: Path, lang: str) -> dict:
     # -mc 32: little of the text so far as context, so whisper does not fall into repeating one sentence;
     # --carry-initial-prompt keeps the words to expect in every 30 s window all the same (a short context alone
     # would drop them)
-    subprocess.run([WHISPER, "-m", whisper_model(), "-l", lang, "-oj", "-of", str(out), "-np", "-ml", "90",
+    subprocess.run([WHISPER, "-m", whisper_model(), "-l", lang, "-ojf", "-of", str(out), "-np", "-ml", "90",
                     "-sow", "-sns", "-mc", "32", "-f", str(wav)]
                    + (["--prompt", words, "--carry-initial-prompt"] if words else [])
                    + (["--vad", "-vm", vad] if vad else []),
                    capture_output=True, check=True, timeout=900)
     return json.loads(out.with_suffix(".json").read_text(errors="replace"))
+
+
+def whisper_words(segments: list[dict]) -> list[tuple[float, float, str]]:
+    """The words of whisper's segments (-ojf) with their times in seconds: [(from_s, to_s, word)]. Whisper's tokens
+    are pieces of words; a piece that starts with a space starts a word."""
+    words: list[list] = []
+    for seg in segments:
+        for tok in seg.get("tokens", []):
+            text, off = tok.get("text", ""), tok.get("offsets") or {}
+            if not text or text.startswith("[_") or "from" not in off:
+                continue
+            f, t = off["from"] / 1000, off["to"] / 1000
+            if text.startswith(" ") or not words:
+                words.append([f, t, text.strip()])
+            else:
+                words[-1][1], words[-1][2] = max(words[-1][1], t), words[-1][2] + text
+    return [(f, t, w) for f, t, w in words if w]
 
 
 def collapse_loops(res: list) -> list:
@@ -1748,6 +1842,44 @@ def ensure_vmspeech() -> Path:
     return SPEECH_BINARY
 
 
+_mac_models = {"key": None, "running": False, "languages": {}}  # what prepare_mac_speech found, per language
+
+
+def prepare_mac_speech() -> None:
+    """Have macOS download the models of the spoken languages before the first batch needs them (vmspeech
+    --prepare, in the background): a batch waits at most 15 seconds for a missing model and is then transcribed
+    with whisper. For the Mac's recognition, and for OpenAI, which takes its times from it. Called by the widget
+    every few seconds; does something only when the pick or the languages changed."""
+    if picked_speech() not in ("mac", "openai") or not apple_speech_available():
+        return
+    key = ",".join(languages()) or "auto"
+    if _mac_models["running"] or _mac_models["key"] == key:
+        return
+    _mac_models.update(key=key, running=True)
+
+    def run():
+        try:
+            log("mac speech models: preparing", languages=key)
+            r = subprocess.run([str(ensure_vmspeech()), "--prepare", key], capture_output=True, text=True,
+                               timeout=3600)
+            found = {}
+            for line in r.stdout.splitlines():
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                found[d.get("language", "?")] = d.get("status", "?") + (f" ({d['error']})" if d.get("error") else "")
+            _mac_models["languages"] = found
+            log("mac speech models", exit=r.returncode, error=r.stderr.strip()[-200:] or "-",
+                **{f"lang_{k}": v for k, v in found.items()})
+        except Exception as e:  # noqa: BLE001
+            log_exc("mac speech models: preparing failed", e)
+        finally:
+            _mac_models["running"] = False
+
+    threading.Thread(target=run, daemon=True, name="mac-models").start()
+
+
 def apple_transcribe(wav: Path) -> tuple[list, str | None]:
     """Transcribe with the Mac's speech recognition: ([(from_s, to_s, sentence)], language)."""
     allowed = languages()
@@ -1757,8 +1889,9 @@ def apple_transcribe(wav: Path) -> tuple[list, str | None]:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"vmspeech exited with {r.returncode}")
     data = json.loads(r.stdout)
     res = [(float(x["from"]), float(x["to"]), str(x["text"])) for x in data.get("segments", [])]
+    _heard[:] = [(float(w["from"]), float(w["to"]), str(w["text"])) for w in data.get("words", [])]
     log("transcribe: mac", sentences=len(res), lang=data.get("language"),
-        confidence=round(float(data.get("confidence") or 0), 3))
+        confidence=round(float(data.get("confidence") or 0), 3), left_out=r.stderr.strip()[-200:] or "-")
     return res, data.get("language")
 
 
@@ -1806,6 +1939,51 @@ def set_openai_key(key: str) -> None:
         else:
             path.unlink(missing_ok=True)
     log("openai key " + ("saved" if key else "removed"))
+    unblock_openai("key changed")
+
+
+# OpenAI is not tried while it gave an answer that trying again would not change (no credits, a key that is not
+# valid): every batch would wait for the same refusal first. Kept in a file, so the widget and the batch process
+# both see it. Ends when the key changes or its test succeeds; the widget shows a banner meanwhile.
+OPENAI_BLOCK = HOME / "openai-blocked.json"
+
+
+class OpenAIRefused(RuntimeError):
+    """OpenAI refused for a reason that stays until the person acts: reason is "no credits left" or "the key
+    is not valid"."""
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def key_print(key: str) -> str:
+    """A short fingerprint of the key, to notice that it changed (the key itself is never written down)."""
+    return hashlib.sha256(key.encode()).hexdigest()[:12] if key else ""
+
+
+def openai_blocked() -> str:
+    """Why OpenAI is not tried at the moment ("no credits left", "the key is not valid"), or ""."""
+    try:
+        block = json.loads(OPENAI_BLOCK.read_text())
+    except (OSError, ValueError):
+        return ""
+    if block.get("key") != key_print(openai_key()):  # another key: try it
+        OPENAI_BLOCK.unlink(missing_ok=True)
+        return ""
+    return str(block.get("reason") or "")
+
+
+def block_openai(reason: str) -> None:
+    if openai_blocked() != reason:
+        log("openai blocked: using whisper until the key changes or its test succeeds", reason=reason)
+    OPENAI_BLOCK.write_text(json.dumps({"reason": reason, "key": key_print(openai_key()), "at": now()}))
+
+
+def unblock_openai(why: str) -> None:
+    if OPENAI_BLOCK.exists():
+        OPENAI_BLOCK.unlink(missing_ok=True)
+        log("openai unblocked", why=why)
 
 
 SPEECH_SERVICES = ("mac", "whisper", "openai")
@@ -1821,7 +1999,7 @@ def speech_service() -> str:
     """How speech is transcribed: the pick, while it can be used (openai needs a key, mac needs macOS 26 or
     later), else whisper."""
     picked = picked_speech()
-    if picked == "openai" and openai_key():
+    if picked == "openai" and openai_key() and not openai_blocked():
         return "openai"
     if picked == "mac" and apple_speech_available():
         return "mac"
@@ -1864,12 +2042,18 @@ def openai_request(piece: Path, allowed: list[str], words: str) -> tuple[str, st
         with urllib.request.urlopen(req, timeout=120) as r:
             data = json.loads(r.read().decode(errors="replace"))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")
+        detail, code = e.read().decode(errors="replace"), ""
         try:
-            detail = json.loads(detail)["error"]["message"]
-        except (ValueError, KeyError, TypeError):
+            error = json.loads(detail)["error"]
+            detail, code = error.get("message") or detail, str(error.get("code") or "")
+        except (ValueError, KeyError, TypeError, AttributeError):
             pass
-        raise RuntimeError(f"OpenAI answered {e.code}: {' '.join(str(detail).split())[:300]}") from None
+        message = f"OpenAI answered {e.code}: {' '.join(str(detail).split())[:300]}"
+        if e.code == 401:
+            raise OpenAIRefused(message, "the key is not valid") from None
+        if e.code == 429 and (code == "insufficient_quota" or re.search(r"credit|quota", str(detail), re.I)):
+            raise OpenAIRefused(message, "no credits left") from None
+        raise RuntimeError(message) from None
     langs = data.get("languages") or data.get("language") or []
     first = langs[0] if isinstance(langs, list) and langs else langs
     lang = first.get("language") or first.get("code") if isinstance(first, dict) else first
@@ -1888,20 +2072,94 @@ def openai_test() -> tuple[bool, str]:
                         "anullsrc=r=16000:cl=mono", str(wav)], check=True)
         try:
             openai_request(wav, [], "")
+        except OpenAIRefused as e:
+            log("openai key test failed", error=str(e)[:200])
+            block_openai(e.reason)
+            short = "No credits left on the OpenAI account" if "credits" in e.reason else "The key is not valid"
+            return False, f"{short} ({e})"
         except Exception as e:  # noqa: BLE001
             log("openai key test failed", error=str(e)[:200])
             text = str(e)
-            short = ("No credits left on the OpenAI account" if "credits" in text else
-                     "The key is not valid" if " 401" in text else
-                     "OpenAI is busy or limits this key: try again later" if " 429" in text else "")
+            short = "OpenAI is busy or limits this key: try again later" if " 429" in text else ""
             return False, f"{short} ({text})" if short else text
     log("openai key test ok", model=OPENAI_MODEL)
+    unblock_openai("key test succeeded")
     return True, f"The key works: {OPENAI_MODEL} answered"
 
 
+def mac_word_times(wav: Path) -> list[tuple[float, float, str]]:
+    """Each word the Mac's speech recognition hears, with its time: [(from_s, to_s, word)]. For OpenAI's
+    transcript, which has no times. Empty when the Mac cannot (before macOS 26) or fails."""
+    if not apple_speech_available():
+        return []
+    try:
+        r = subprocess.run([str(ensure_vmspeech()), str(wav), ",".join(languages()) or "auto",
+                            transcription_words()], capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"vmspeech exited with {r.returncode}")
+        return [(float(w["from"]), float(w["to"]), str(w["text"])) for w in json.loads(r.stdout).get("words", [])]
+    except Exception as e:  # noqa: BLE001
+        log_exc("word times from the Mac failed: OpenAI's sentences get estimated times", e)
+        return []
+
+
+def plain_word(word: str) -> str:
+    return re.sub(r"\W", "", word.lower())
+
+
+def place_sentences(pieces: list[tuple[float, float, str]],
+                    words: list[tuple[float, float, str]]) -> tuple[list[tuple[float, float, str]], bool]:
+    """The sentences of transcribed pieces [(from_s, to_s, text)] with their times: ([(from_s, to_s, sentence)],
+    timed). Each sentence takes the time of its words that the other transcript `words` [(from_s, to_s, word)]
+    heard too (matched in order, so a word heard differently only loses its own time). Without words, or when
+    too few match, the sentences of a piece share its time in proportion to their length (timed: False)."""
+    sentences = []  # first the estimate
+    for a, b, text in pieces:
+        parts = [x.strip() for x in re.split(r"(?<=[.!?…])\s+", text) if x.strip()]
+        size, at = sum(len(x) for x in parts) or 1, a
+        for x in parts:
+            to = at + (b - a) * len(x) / size
+            sentences.append((at, to, x))
+            at = to
+    tokens = [(k, w) for k, (_, _, x) in enumerate(sentences) for w in map(plain_word, x.split()) if w]
+    heard = [(f, t, plain_word(w)) for f, t, w in words if plain_word(w)]
+    if not tokens or not heard:
+        return sentences, False
+    matcher = difflib.SequenceMatcher(None, [w for _, w in tokens], [w for _, _, w in heard], autojunk=False)
+    times: dict[int, tuple[float, float]] = {}
+    matched = 0
+    for block in matcher.get_matching_blocks():
+        for j in range(block.size):
+            k, (f, t, _) = tokens[block.a + j][0], heard[block.b + j]
+            first, last = times.get(k, (f, t))
+            times[k] = (min(first, f), max(last, t))
+            matched += 1
+    if matched < 0.3 * len(tokens):
+        log("sentence times: too few words match, estimated", matched=matched, words=len(tokens))
+        return sentences, False
+    placed: list[tuple[float, float, str]] = []
+    for k, (a, b, x) in enumerate(sentences):
+        if k in times:
+            a, b = times[k]
+        else:  # not heard by the other: between its neighbours that were
+            lo = placed[-1][1] if placed else 0.0
+            hi = next((times[n][0] for n in range(k + 1, len(sentences)) if n in times), math.inf)
+            a = min(max(a, lo), hi)
+            b = min(max(b, a), hi)
+        placed.append((a, b, x))
+    return placed, True
+
+
+last_timing = ""  # how the last OpenAI transcript was timed, for the batch's "Transcribed with" line
+_heard: list[tuple[float, float, str]] = []  # the words the last transcription heard, with times in its sound file
+last_words: list[tuple[float, float, str]] = []  # the same at wall-clock times: for spoken cues (see spoken_cues)
+
+
 def openai_transcribe(wav: Path, workdir: Path, i: int) -> tuple[list, str | None]:
-    """Transcribe with OpenAI, piece by piece (four at a time): ([(from_s, to_s, sentence)], language). The
-    sentences of a piece share its time in proportion to their length."""
+    """Transcribe with OpenAI, piece by piece (four at a time): ([(from_s, to_s, sentence)], language). OpenAI
+    gives no times: meanwhile the Mac's speech recognition hears the words with theirs, and each sentence takes
+    the time of its words (see place_sentences)."""
+    global last_timing
     from concurrent.futures import ThreadPoolExecutor
     total = float(subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                                   str(wav)], capture_output=True, text=True, check=True).stdout.strip() or 0)
@@ -1913,24 +2171,23 @@ def openai_transcribe(wav: Path, workdir: Path, i: int) -> tuple[list, str | Non
                         f"{b - a:.3f}", "-i", str(wav), str(piece)], check=True)
         if max_volume(piece) >= -42:  # silent pieces are not sent (whisper invents text on them, too)
             jobs.append((a, b, piece))
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        heard = pool.submit(mac_word_times, wav) if jobs else None
         answers = list(pool.map(lambda j: openai_request(j[2], allowed, words), jobs))
-    res, lang = [], None
-    for (a, b, _), (text, l) in zip(jobs, answers):
-        lang = lang or l
-        sentences = [s for s in re.split(r"(?<=[.!?…])\s+", text) if s.strip()]
-        size = sum(len(s) for s in sentences) or 1
-        at = a
-        for s in sentences:
-            to = at + (b - a) * len(s) / size
-            res.append((at, to, s.strip()))
-            at = to
-    log("transcribe: openai", model=OPENAI_MODEL, pieces=len(jobs), seconds=round(total, 1), lang=lang)
+        word_times = heard.result() if heard else []
+    _heard[:] = word_times
+    lang = next((l for _, l in answers if l), None)
+    res, timed = place_sentences([(a, b, text) for (a, b, _), (text, _) in zip(jobs, answers)], word_times)
+    last_timing = "times from the Mac's speech recognition" if timed else "times estimated"
+    log("transcribe: openai", model=OPENAI_MODEL, pieces=len(jobs), seconds=round(total, 1), lang=lang,
+        timing=last_timing)
     return res, lang
 
 
 def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: str = "") -> tuple[list, str | None]:
     global _last_language, last_speech_service
+    last_words.clear()
+    _heard.clear()
     if seg.audio == "none":
         return [], None
     wav = workdir / f"audio-{i}.wav"
@@ -1944,18 +2201,25 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: st
         return [], None
     words = transcription_words()
     base = seg.actual_start + a
-    service = service or speech_service()
+    asked, service = service, service or speech_service()
     if service in ("openai", "mac"):
         name = (f"OpenAI {OPENAI_MODEL}, in the cloud" if service == "openai" else
                 "the Mac's speech recognition (SpeechAnalyzer), on this Mac")
         try:
             found, lang = openai_transcribe(wav, workdir, i) if service == "openai" else apple_transcribe(wav)
-            last_speech_service = name
+            last_speech_service = f"{name}; {last_timing}" if service == "openai" else name
             _last_language = lang or _last_language
-            return collapse_loops([(base + x, base + y, t) for x, y, t in found if not is_junk(t)]), lang
+            last_words[:] = [(base + x, base + y, w) for x, y, w in _heard]
+            return collapse_loops([(base + x, base + y, t) for x, y, t in found if t.strip()]), lang
         except Exception as e:  # noqa: BLE001
-            log_exc(f"transcribe: {service} failed, using whisper on this Mac", e)
+            if isinstance(e, OpenAIRefused):
+                block_openai(e.reason)
+                log("transcribe: openai refused, using whisper on this Mac", reason=e.reason)
+            else:
+                log_exc(f"transcribe: {service} failed, using whisper on this Mac", e)
             last_speech_service = f"{whisper_label()}, on this Mac ({name.split(',')[0]} failed: {str(e)[:120]})"
+    elif not asked and picked_speech() == "openai" and openai_blocked():
+        last_speech_service = f"{whisper_label()}, on this Mac (OpenAI skipped: {openai_blocked()})"
     else:
         last_speech_service = f"{whisper_label()}, on this Mac"
     out = workdir / f"speech-{i}"
@@ -1969,6 +2233,8 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: st
         data = run_whisper(wav, out, fallback)
         data.setdefault("result", {})["language"] = fallback
     _last_language = data.get("result", {}).get("language") or _last_language
+    last_words[:] = [(base + x, base + y, w) for x, y, w in whisper_words(
+        [s for s in data.get("transcription", []) if not is_junk(s.get("text", ""))])]
     res = []
     for s in data.get("transcription", []):
         text = s.get("text", "").strip()
@@ -2256,6 +2522,29 @@ def spread(items: list, n: int) -> list:
     return [items[int(i * step)] for i in range(n)]
 
 
+# Words that point at the screen. The strong ones are deliberate ("look here"); the weak ones are just as often
+# filler ("that's odd", "da ist"), so they count only when the screen changed within a second of them.
+CUES_STRONG = {"here", "look", "now", "watch", "hier", "schau", "schaut", "guck", "guckt"}
+CUES_WEAK = {"this", "that", "there", "these", "those", "see", "dies", "diese", "dieser", "dieses", "diesen", "dort",
+             "da", "jetzt"}
+
+
+def spoken_cues(words: list[tuple[float, float, str]], speech: list, bursts: list[dict]) -> list[tuple[float, str, int]]:
+    """The moments a word names: [(time, word, index of its sentence)]. words: [(from, to, word)] and speech:
+    [(from, to, sentence)], both at wall-clock times; bursts: the screen's changes (screen_changes)."""
+    out = []
+    for f, _, w in words:
+        word = plain_word(w)
+        if word not in CUES_STRONG and not (word in CUES_WEAK and any(abs(b["start"] - f) <= 1.0 for b in bursts)):
+            continue
+        # its sentence: the nearest that has the word (word and sentence times can differ by a moment)
+        near = [(max(a - f, f - b, 0.0), k) for k, (a, b, text) in enumerate(speech)
+                if a - 1.0 <= f <= b + 1.0 and word in map(plain_word, text.split())]
+        if near:
+            out.append((f, word, min(near)[1]))
+    return out
+
+
 def select_moments(moments: list[dict], limit: int) -> list[dict]:
     """The moments a batch shows, at most limit, in time order. What was said comes first: one moment for every
     sentence, then the further moments of sentences (a second click, another resting point), then what the screen
@@ -2312,8 +2601,8 @@ def process_batch(job: dict, d: Path) -> dict:
             return {"batch": no, "skipped": True, "moments": 0}
         raise RuntimeError("no recorded video for this batch (recorder produced no chunks)")
 
-    # 1. transcript (wall-clock timestamps)
-    speech, lang = [], None
+    # 1. transcript (wall-clock timestamps), and each word heard with its time
+    speech, lang, heard = [], None, []
     for i, s in enumerate(segs):
         if s.duration < 0.3 or s.actual_start is None:
             continue
@@ -2323,6 +2612,7 @@ def process_batch(job: dict, d: Path) -> dict:
             continue
         res, l = transcribe(s, a, b, work, i, job.get("service") or "")
         speech += res
+        heard += last_words
         lang = lang or l
     speech.sort()
     log("transcript", batch=no, sentences=len(speech), lang=lang,
@@ -2373,6 +2663,20 @@ def process_batch(job: dict, d: Path) -> dict:
         s.lag = video_lag(s, samples)
     bursts = [b for s in segs for b in screen_changes(s, samples)]
     watched = [s for s in segs if s.capture != "avfoundation" and s.actual_start is not None]
+    # words that point ("here", "look"): the cursor at that moment, unless a moment of the sentence shows that spot
+    cues = spoken_cues(heard, speech, bursts)
+    for t, word, si in cues:
+        c = cursor_at(samples, t)
+        if not c or c[4]:  # no cursor, or it was on the widget
+            continue
+        near = next((m for m in moments if m["speech"] == si and m.get("x") is not None and abs(m["t"] - t) < 2.0
+                     and math.dist((m["x"], m["y"]), (c[1], c[2])) < 40), None)
+        if near:
+            near.setdefault("cue", word)
+        else:
+            moments.append(dict(t=t, x=c[1], y=c[2], kind="point", speech=si, dwell=0, cue=word))
+    if cues:
+        log("spoken cues", batch=no, cues=" ".join(f"{w}@{t - t0:.1f}" for t, w, _ in cues))
     taken: set[int] = set()
     for m in moments:
         if m["kind"] != "click":
@@ -2525,6 +2829,7 @@ def timeline_md(b: dict, refs=None, paste: bool = False) -> str:
                  else "cursor on another screen" if im["pt"] else "cursor not recorded")
         lines = [f"  - {m['kind']} @ {rel(m['t'])} · {where}"
                  + (f" · rested {m['dwell']:.1f}s" if m["dwell"] else "")
+                 + (f" · said \"{m['cue']}\"" if m.get("cue") else "")
                  + (f" · app: {m['app']}" if m["app"] else "")
                  + (f" · no visible change on screen within {AFTER_CLICK_WINDOW:g} s" if m.get("no_change") else "")]
         lines += [f"    {r}" for r in refs(im)]
@@ -3700,6 +4005,7 @@ def run_app() -> None:
                 self.key_result = openai_test()
                 self.key_testing = False
                 self.options_key = None
+                self.permissions_checked = 0.0  # the OpenAI banner goes or comes at once
 
             threading.Thread(target=run, daemon=True, name="ui:openai test").start()
 
@@ -4359,6 +4665,9 @@ def run_app() -> None:
                     self.banner_text.setStringValue_("Updating visual-mode…")
                     self.banner_btn.setEnabled_(False)
                 return
+            if kind == "openai":  # the options window, where the key is changed and tested
+                ctl.want_options = True
+                return
             if kind == "skill":  # install or update the agent skill right here
                 try:
                     log("skill install", done=" | ".join(skill_install()))
@@ -4464,6 +4773,7 @@ def run_app() -> None:
                 self.mic_checked = t
                 self.syncMic()
                 lap("mic")
+                prepare_mac_speech()
                 self.syncShortcuts()
                 lap("shortcuts")
             if t - self.permissions_checked > 5 and (self.updating is None or self.updating.poll() is not None):
@@ -4488,7 +4798,9 @@ def run_app() -> None:
                 self.banner.setHidden_(not problems)
                 if problems:
                     self.banner_text.setStringValue_(" · ".join(p["text"] for p in problems))
-                    self.banner_btn.setTitle_("Update" if problems[0]["kind"] in ("skill", "update") else "Settings")
+                    kind = problems[0]["kind"]
+                    self.banner_btn.setTitle_("Update" if kind in ("skill", "update") else
+                                              "Options" if kind == "openai" else "Settings")
                 lap("permissions")
             self.syncCompact()
             lap("compact")
@@ -5440,8 +5752,9 @@ def batch_summary(no: int, state: str = "") -> dict:
              "end": "at the end"}
     for m in b.get("moments", []):
         img = m.get("img") or {}
+        label = names.get(m.get("kind"), m.get("kind") or "")
         shots = [{"img": img.get("zoom") or img.get("full"), "full": img.get("full"),
-                  "label": names.get(m.get("kind"), m.get("kind") or "")}]
+                  "label": f'{label} · "{m["cue"]}"' if m.get("cue") else label}]
         after = (m.get("after") or {}).get("img") or {}
         if after.get("full"):
             shots.append({"img": after.get("zoom") or after.get("full"), "full": after["full"],
@@ -5683,6 +5996,8 @@ def main(argv: list[str]) -> None:
     try:
         if cmd == "app":
             return run_app()
+        if cmd == "process-batch":  # internal: the widget makes each batch in a process of its own
+            return cmd_process_batch(argv[2])
         if cmd in ("launch", "watch"):  # run by Claude from the repository it works in
             remember_workdir()
         if cmd == "launch":

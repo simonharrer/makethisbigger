@@ -15,7 +15,7 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | Display button | Left of the gear: its menu picks the recorded display, or "No screen" to disable recording (the button turns orange then); remembered across restarts |
 | Gear button | Opens the options window (below) |
 | Log | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent. Click a batch to see it in a window: which model transcribed it, when it was recorded, and what was said, sentence by sentence; **Screenshots** adds the frames to each sentence (where you pointed or clicked, what the screen did; a picture's line opens the whole screen); with Show in Finder, Open timeline and Transcribe again (`visual-mode show <n>`) |
-| Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated, or a newer visual-mode is out; its button opens Settings, updates the skill, or updates visual-mode (`visual-mode update`) |
+| Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, OpenAI is picked but refused (no credits left, or the key is not valid), or the agent skill is missing or outdated, or a newer visual-mode is out; its button opens Settings or the options, updates the skill, or updates visual-mode (`visual-mode update`) |
 | Status, right of "Log" | What the tool is doing (sending, processing) and errors; shown folded too |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
 | Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the version (`v1.0.1`, `+` = uncommitted changes; the tooltip has the build time and commit, a click opens that commit on GitHub) and visual-mode.com |
@@ -34,7 +34,7 @@ applies at once and is remembered in `~/.visual-mode/config.json`.
 | Ring around the mouse cursor | A ring follows the mouse cursor on screen, grey while not recording, red while recording and orange while paused with something not sent yet, so that people watching your screen see where you point (`visual-mode ring`) |
 | Note on the recorded screen | The "Ready …" / "● REC …" note; the coloured frame stays (`visual-mode note`) |
 | Spoken languages | English and German (default), one of them, French, Spanish, or any language; anything else whisper detects is transcribed again in an allowed one (`visual-mode languages`) |
-| Speech | Who transcribes. The Mac's own speech recognition (macOS 26 or later; on this Mac, fast, weaker with jargon; macOS downloads a language on first use). Or a whisper model: Large v3 turbo (1.6 GB, best, installed by default), its compressed version (574 MB), Small (488 MB) or Base (148 MB, fastest). Picking one that is not there downloads it from Hugging Face, with the progress below the picker (`visual-mode model`). Or OpenAI's `gpt-transcribe` in the cloud: better with German and jargon, needs your OpenAI API key (pasted in the field below the picker, kept in the macOS Keychain), sends the sound to OpenAI and costs per minute; **Test** next to the key sends one second of silence and shows whether the key works and the account can transcribe (e.g. no credits left). If the Mac's recognizer or OpenAI fails, the batch is transcribed with whisper (`visual-mode speech mac|whisper|openai`, `visual-mode openai-key`) |
+| Speech | Who transcribes. The Mac's own speech recognition (macOS 26 or later; on this Mac, fast, weaker with jargon; macOS downloads a language on first use). Or a whisper model: Large v3 turbo (1.6 GB, best, installed by default), its compressed version (574 MB), Small (488 MB) or Base (148 MB, fastest). Picking one that is not there downloads it from Hugging Face, with the progress below the picker (`visual-mode model`). Or OpenAI's `gpt-transcribe` in the cloud: better with German and jargon, needs your OpenAI API key (pasted in the field below the picker, kept in the macOS Keychain), sends the sound to OpenAI and costs per minute; **Test** next to the key sends one second of silence and shows whether the key works and the account can transcribe (e.g. no credits left). The Mac's recognition needs a model per language, which macOS downloads once: the widget has it downloaded in the background as soon as the Mac (or OpenAI) is picked or the languages change, and a batch waits at most 15 s for a missing model before whisper takes over. A language is matched to the Mac's region or the language's usual one (de: de_DE, not Swiss German). OpenAI gives text without times: each sentence takes the times of its words as the Mac's speech recognition hears them meanwhile (macOS 26 or later; before, the times are estimated from the sentence's length). If the Mac's recognizer or OpenAI fails, the batch is transcribed with whisper. When OpenAI says there are no credits left or the key is not valid, it is not asked again until the key changes or its **Test** succeeds; until then whisper transcribes and the widget shows a banner (`visual-mode speech mac|whisper|openai`, `visual-mode openai-key`) |
 | Words to expect | Names and terms whisper should spell right (product names, colleagues, jargon), given to whisper as its prompt, or to OpenAI as keywords (`visual-mode words`) |
 | Shortcuts | System-wide keys for record/pause, send and send to clipboard (`visual-mode shortcut`) |
 | Keep a batch's video | Not at all, 1 hour, 24 hours (default) or 7 days, for `visual-mode frames` |
@@ -170,6 +170,15 @@ the plugin. When a copy is missing or outdated, the widget shows a banner with a
 Without the plugin, the agent launches the widget, follows `visual-mode watch` itself, reads each `timeline.md`
 and its images, makes the changes, and reports back in the widget with `visual-mode say`.
 
+## Words that point
+
+A sentence gets a moment where the cursor rested or clicked while it was said. A word that points adds one more:
+when you say **here**, **look**, **now** or **watch** (German: **hier**, **schau**, **guck**), the frame shows where
+the cursor was at that word, marked `said "here"` in the timeline. Words that are as often filler (**this**,
+**that**, **there**, **dieser**, **da**, **dort**, **jetzt**) count only when the screen changed within a second of
+them. When a moment of the sentence already shows that spot, it only gets the mark. The words' times come from
+the transcription (whisper's word times, or the Mac's speech recognition).
+
 ## What the screen did
 
 Besides the moments you pointed at, a batch shows what the screen did by itself. visual-mode compares the
@@ -283,6 +292,9 @@ The recorder is built so that a batch cannot get lost:
 - **Watchdog.** A recorder that exits or captures no frame for 8 s (ffmpeg's own frame counter) is stopped (q, then SIGTERM, then
   SIGKILL) and replaced. The batch notes the gap ("Recording gaps … anything said then is missing").
   After 3 failures in a row recording stops and the agent gets an error event.
+- **Each batch is made in a process of its own** (`visual-mode.py process-batch`): cutting the video, the
+  frames and the transcription do not slow the widget down. When the widget quits, an unfinished batch is stopped
+  and made again from its chunks at the next start.
 - **Chunks stay until their batch is processed.** If processing fails, the batch folder keeps its raw
   video and `job.json`, and the agent gets an error with the hint `visual-mode retry <n>`.
 - **Transcribe again.** While a batch keeps its video (with sound, 24 hours by default),

@@ -141,7 +141,8 @@ Every batch becomes a folder with a `timeline.md`:
 
 - **what you said**, transcribed locally with whisper.cpp (English and German by default; other languages
   can be set), or with the Mac's own speech recognition or OpenAI if you pick one in the options
-- **where you pointed while you said it**: for each sentence, the moment the cursor rested or clicked,
+- **where you pointed while you said it**: for each sentence, the moments the cursor rested or clicked, or you
+  said a pointing word ("here", "look", "hier"),
   as a zoomed crop and a full-screen frame with a red ring around the cursor
 - **what the screen did**: for each click, a frame of what it changed (or a note that nothing changed); pages
   that loaded, dialogs that opened, and messages that were shown only briefly, cropped to the area that changed
