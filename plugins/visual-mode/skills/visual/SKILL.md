@@ -18,8 +18,8 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
   (a click that did nothing can be the bug the user means)
 - `SCREEN CHANGED` (a page loaded, a dialog opened) and `SHOWN BRIEFLY` (a message or error that was gone
   again soon) entries, with the area that changed; their `zoom` is a crop around that area
-- a `Closer look` line: the video stays for 24 h (without sound), and `visual-mode frames` renders more
-  frames from it
+- a `Closer look` line: the video stays for 24 h (with sound, `video-*.mkv` in the batch folder), and
+  `visual-mode frames` renders more frames from it
 
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,
 Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can do, both ways are given.
@@ -264,7 +264,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
   "● REC" badge, and the widget gets a red border; other displays show "Not recorded".
 - Config via env vars: `VISUAL_MODE_LANGUAGES` (default `en,de`; or `visual-mode languages`), `VISUAL_MODE_LANG` (one fixed language), `VISUAL_MODE_AUDIO` (mic name or `none`,
   default system input), `VISUAL_MODE_FPS` (5), `VISUAL_MODE_VIDEO_HOURS` (24: how long a batch keeps its video,
-  without sound, for `frames`; 0 = not at all), `VISUAL_MODE_KEEP_VIDEO=1` (keep it with sound, for good),
+  with sound, for `frames`; 0 = not at all), `VISUAL_MODE_KEEP_VIDEO=1` (keep it for good),
   `VISUAL_MODE_WHISPER_MODEL`.
 - `visual-mode status` shows `capture`: `sck` leaves visual-mode's widget, frame and badges out of the video;
   `avfoundation` (fallback, see `capture_problem`) records them, so ignore them in the frames then.
@@ -277,5 +277,5 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 - Debugging: every action (widget clicks, CLI/API calls, recorder start/stop with pid, exit code and
   file size, sends, batch processing, uncaught errors with tracebacks) is logged to
   `~/.visual-mode/visual-mode.log` (rotated to `.log.1` at 5 MB). Read it first when a batch does not arrive.
-- Data lives in `~/.visual-mode`. Each batch keeps its video without sound for 24 h, then it is deleted.
+- Data lives in `~/.visual-mode`. Each batch keeps its video with sound for 24 h, then it is deleted.
   Batches (frames and transcripts) stay until deleted; they can contain whatever was on screen.

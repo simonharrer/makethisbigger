@@ -128,8 +128,9 @@ LANG = os.environ.get("VISUAL_MODE_LANG", "auto")  # one fixed language; overrid
 DEFAULT_LANGUAGES = os.environ.get("VISUAL_MODE_LANGUAGES", "en,de")
 AUDIO = os.environ.get("VISUAL_MODE_AUDIO", "")  # device name, "none", or "" = system default input
 FPS = int(os.environ.get("VISUAL_MODE_FPS", "5"))
-KEEP_VIDEO = os.environ.get("VISUAL_MODE_KEEP_VIDEO") == "1"  # keep each batch's video with sound, for good
-# Otherwise a batch keeps its video without sound this many hours, for `visual-mode frames` (0 = not at all).
+KEEP_VIDEO = os.environ.get("VISUAL_MODE_KEEP_VIDEO") == "1"  # keep each batch's video, for good
+# Otherwise a batch keeps its video (with sound) this many hours, for `visual-mode frames` and to listen again
+# (0 = not at all).
 VIDEO_HOURS = float(os.environ.get("VISUAL_MODE_VIDEO_HOURS", "24"))
 MAX_MOMENTS = int(os.environ.get("VISUAL_MODE_MAX_MOMENTS", "24"))
 # The watch ends after this many seconds with no screen picked and nothing unsent (see cmd_watch).
@@ -1597,7 +1598,7 @@ def transcription_words() -> str:
 
 
 def video_hours() -> float:
-    """How long a batch keeps its video (without sound) for `visual-mode frames`; 0 = not at all."""
+    """How long a batch keeps its video (with sound) for `visual-mode frames`; 0 = not at all."""
     value = config_value("video_hours")
     return VIDEO_HOURS if value is None else float(value)
 
@@ -2322,7 +2323,8 @@ def process_batch(job: dict, d: Path) -> dict:
             m["after"] = afters[id(b)]
         rendered.append(m)
 
-    # 4. the video, kept for a closer look (`visual-mode frames`): without sound unless VISUAL_MODE_KEEP_VIDEO=1
+    # 4. the video with its sound, kept for a closer look (`visual-mode frames`) and to listen again; for good
+    # with VISUAL_MODE_KEEP_VIDEO=1
     video_until = None
     hours = video_hours()
     if KEEP_VIDEO or hours > 0:
@@ -2332,7 +2334,7 @@ def process_batch(job: dict, d: Path) -> dict:
             if KEEP_VIDEO:
                 shutil.move(str(c.path), str(dst))
             else:
-                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(c.path), "-an",
+                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(c.path),
                                 "-c", "copy", str(dst)], check=False)
             if dst.exists() and dst.stat().st_size > 0:
                 clips.append(dict(file=dst.name, screen=c.screen, actual_start=c.actual_start, duration=c.duration,
@@ -2433,7 +2435,8 @@ def timeline_md(b: dict, refs=None, paste: bool = False) -> str:
             until = ("" if b.get("video_forever") else
                      f", kept until {time.strftime('%H:%M on %b %d', time.localtime(b['video_until']))}")
             out.append(f"- Closer look: `visual-mode frames {no} --at 0:12` (or `--at \"words that were said\"`) "
-                       f"renders more frames around a moment from the video{until}")
+                       f"renders more frames around a moment from the video{until}; the video files in this "
+                       f"folder (`video-*.mkv`) have the sound too, to listen again or transcribe it anew")
         if b["deliver"]["mode"] != "none":  # "none": the batch carries no word about branches, commits or PRs
             out.append(f"- Deliver: {deliver_label(b['deliver'])} (the mode when this batch was sent; "
                        "`deliver` in the event)")
@@ -3480,8 +3483,9 @@ def run_app() -> None:
 
             section(434, "Video")
             row_label(460, "Keep a batch's video")
-            self.videopick = popup(460, "onVideo:", "How long a batch keeps its video (without sound), so that "
-                                                    "the agent can take a closer look (`visual-mode frames`)")
+            self.videopick = popup(460, "onVideo:", "How long a batch keeps its video with sound, so that the "
+                                                    "agent can take a closer look (`visual-mode frames`) and "
+                                                    "you can listen again")
             self.video_items = []
             self.options_key = None
 

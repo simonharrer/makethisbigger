@@ -184,7 +184,7 @@ frames at the right moment, so the red ring sits on the cursor.
 
 ## A closer look
 
-Each batch keeps its video for 24 hours, without sound (`VISUAL_MODE_VIDEO_HOURS`), and is deleted then. When
+Each batch keeps its video for 24 hours, with sound (`VISUAL_MODE_VIDEO_HOURS`), and is deleted then. When
 the frames do not show enough (a hover state, an animation, a moment between two frames), the agent renders more:
 
 ```sh
@@ -218,7 +218,7 @@ and drop the text when files are pasted. macOS only for now.
 | `VISUAL_MODE_WHISPER_MODEL` | `~/.local/share/whisper-models/ggml-large-v3-turbo.bin`; the speech model picked in the options window wins over it while its file exists |
 | `VISUAL_MODE_FPS` | `5` |
 | `VISUAL_MODE_MAX_MOMENTS` | `24` frames per batch |
-| `VISUAL_MODE_VIDEO_HOURS` | `24`: how long a batch keeps its video (without sound) for `visual-mode frames`; `0` = not at all. The options window wins over it |
+| `VISUAL_MODE_VIDEO_HOURS` | `24`: how long a batch keeps its video (with sound) for `visual-mode frames`; `0` = not at all. The options window wins over it |
 | `VISUAL_MODE_KEEP_VIDEO` | unset; `1` keeps the video of each batch with sound, for good |
 | `VISUAL_MODE_LANGUAGES` | `en,de`: spoken languages; anything else whisper detects is transcribed again in the last allowed one. Change at runtime with `visual-mode languages en,de` (or `auto`) |
 | `VISUAL_MODE_HOME` | `~/.visual-mode` |
