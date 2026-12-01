@@ -84,10 +84,10 @@ visual-mode watch [--once | --follow]  one line per ready batch, for the agent t
 visual-mode skill                   is the agent skill installed and current? (exit status 0 = yes)
 visual-mode skill install [plugin|claude|agents|opencode|<folder>]  install or update the skill (plugin: the Claude Code plugin; opencode: its plugin)
 visual-mode skill show              print the skill, for an agent without skill support
-visual-mode version                 this version and the latest release (exit status 1 = a newer one is out)
-visual-mode update [--force]        update to the latest release: git pull in the checkout visual-mode runs
-                                from, update the skill and plugins, restart the widget unless something is
-                                being recorded or processed (see Updates)
+visual-mode version                 this version and the one on main (exit status 1 = a newer one is out)
+visual-mode update [--force]        update to the latest version: git pull in the checkout visual-mode runs
+                                from, update the skill and the Claude Code plugin, restart the widget unless
+                                something is being recorded or processed (see Updates)
 visual-mode quit                    unsent content is sent as a recovered batch on next start
 ```
 
@@ -228,16 +228,27 @@ and drop the text when files are pasted. macOS only for now.
 
 `visual-mode launch`, `visual-mode watch` and the widget tell you when a newer visual-mode is out: the agent gets
 a line `visual-mode 1.2.0 is available (this is 1.1.0)` and offers to update, and the widget shows a banner with
-an Update button. To know, visual-mode reads the version in the plugin manifest on GitHub
-(`raw.githubusercontent.com`, main branch) at most every 12 hours and remembers the answer in
+an Update button. There are no releases: the latest version is what is on the main branch. To know it,
+visual-mode reads the version in the plugin manifest there (`raw.githubusercontent.com`) at most every 12 hours and remembers the answer in
 `~/.visual-mode/latest.json`; the request carries nothing else. Set `VISUAL_MODE_UPDATE_CHECK_HOURS=0` to turn it
 off.
 
 `visual-mode update` (or the banner's button) pulls the new version into the checkout visual-mode runs from
-(`~/.local/share/visual-mode` after the installer), updates the skill and plugins for every agent, and restarts
-the widget, unless something is being recorded or processed. A checkout with local changes or on another branch
-is left alone. A coding agent should read the skill again afterwards; in Claude Code, run `/reload-plugins`.
-Running the installer again updates too, including the Homebrew tools.
+(`~/.local/share/visual-mode` after the installer), updates the skill for every agent, and restarts the widget,
+unless something is being recorded or processed. A checkout with local changes or on another branch is left
+alone. Running the installer again updates too, including the Homebrew tools.
+
+Claude Code installs the plugin from its marketplace by version, not from that checkout. So `visual-mode update`
+(and `visual-mode skill install`, also when visual-mode itself is current) runs, when the installed plugin is
+older or its skill differs:
+
+```sh
+claude plugin marketplace update visual-mode
+claude plugin update visual-mode@visual-mode
+```
+
+Then run `/reload-plugins` in open Claude Code sessions, or start a new one. Until then a session keeps the old
+skill and monitor. Codex and GitHub Copilot update their copy of the plugin through their own plugin commands.
 
 ## visual-mode stays out of the picture
 

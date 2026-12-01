@@ -62,7 +62,9 @@ the widget shows a banner with an Update button.
 `visual-mode launch` and `visual-mode watch` check whether a newer visual-mode is out (they ask GitHub at most
 every 12 hours) and then print `visual-mode <new> is available (this is <old>)`; the widget shows a banner with
 an Update button. When you see that line, tell the user in one line and offer to update. With their go-ahead,
-run `visual-mode update`: it pulls the new version, updates the skill and plugins, and restarts the widget
+run `visual-mode update`: it pulls the new version from main (there are no releases), updates the skill and,
+for Claude Code, the plugin from its marketplace (`claude plugin marketplace update visual-mode`, then
+`claude plugin update visual-mode@visual-mode`), and restarts the widget
 (unless something is being recorded or processed: then it says so, and the widget keeps the old version until
 restarted). Afterwards read the skill again; with the Claude Code plugin, the user runs `/reload-plugins` or
 starts a new session. Do not update in the middle of a recording without asking. `visual-mode version` shows the

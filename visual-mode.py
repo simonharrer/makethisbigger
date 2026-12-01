@@ -66,8 +66,9 @@ Commands:
                            agent found. With the plugin, the skill is updated through Claude Code
   visual-mode skill show       print the skill (for an agent without skill support: read and follow it)
   visual-mode version          this version, and whether a newer one is out (exit status 1 = yes)
-  visual-mode update [--force] update to the latest version: pulls the checkout visual-mode runs from, updates
-                           the skill and plugins, and restarts the widget unless something is being recorded.
+  visual-mode update [--force] update to the latest version (main on GitHub): pulls the checkout visual-mode runs
+                           from, updates the skill and the plugins (Claude Code: from its marketplace), and restarts
+                           the widget unless something is being recorded.
                            launch, watch and the widget tell when a newer version is out (asking GitHub at most
                            every VISUAL_MODE_UPDATE_CHECK_HOURS, 12; 0 = never)
   visual-mode quit             stop the app (unsent content is sent as a recovered batch on next start)
@@ -4101,6 +4102,17 @@ def claude_plugin() -> dict | None:
         return None
 
 
+def claude_plugin_current(plugin: dict, want: bytes | None) -> bool:
+    """Does Claude Code have this version of the plugin? Its skill must match, and its version must not be older:
+    a change to the monitor or the scripts alone also needs `claude plugin update`."""
+    if want is None or not plugin["path"].exists() or plugin["path"].read_bytes() != want:
+        return False
+    have = str(plugin.get("version") or "")
+    semver = re.compile(r"\d+\.\d+\.\d+")
+    return not (VERSION and semver.fullmatch(have) and semver.fullmatch(VERSION)
+                and version_key(have) < version_key(VERSION))
+
+
 def skill_status() -> list[dict]:
     """For every place a coding agent reads skills from: is the skill there, and is it this version?
     state: "current", "outdated" (differs from this version: older, or edited, or a skill of an earlier name
@@ -4115,7 +4127,7 @@ def skill_status() -> list[dict]:
         olds = [home / n for n in OLD_SKILL_NAMES if (home / n / "SKILL.md").exists()]
         via_plugin = key == "claude" and plugin is not None
         if via_plugin:  # a personal copy next to the plugin would take /visual from it
-            same = want is not None and plugin["path"].exists() and plugin["path"].read_bytes() == want
+            same = claude_plugin_current(plugin, want)
             state = "current" if same and not path.exists() and not olds else "outdated"
             path = plugin["path"]
         elif path.exists():
@@ -4240,15 +4252,18 @@ def skill_install(target: str | None = None) -> list[str]:
         dest = home / SKILL_NAME / "SKILL.md"
         if plugin is not None and home == SKILL_HOMES["claude"][0]:
             # Claude Code reads the skill from the plugin: update it there, and keep no second copy next to it
-            if plugin["path"].exists() and plugin["path"].read_bytes() == want:
-                done.append(f"already current: the Claude Code plugin ({plugin['path']})")
+            if claude_plugin_current(plugin, want):
+                done.append(f"already current: the Claude Code plugin {plugin['version'] or ''} ({plugin['path']})")
             else:
                 done.append(run_claude("plugin", "marketplace", "update", PLUGIN_ID.split("@")[1]))
                 done.append(run_claude("plugin", "update", PLUGIN_ID))
                 now_ = claude_plugin()
-                if not (now_ and now_["path"].exists() and now_["path"].read_bytes() == want):
-                    done.append(f"the plugin has the skill as on GitHub, which differs from {SKILL_SOURCE} "
-                                "(a newer, unpublished visual-mode?)")
+                if not (now_ and claude_plugin_current(now_, want)):
+                    done.append(f"the plugin is as on GitHub ({(now_ or {}).get('version') or '?'}), which differs "
+                                f"from {SKILL_SOURCE.parents[2]} (a newer, unpublished visual-mode?)")
+                else:
+                    done.append(f"Claude Code plugin updated to {now_['version']}: run /reload-plugins in open "
+                                "sessions, or start a new one")
             if dest.exists():
                 remove(dest.parent, "the personal copy next to the plugin")
         elif dest.exists() and dest.read_bytes() == want:
@@ -4294,8 +4309,8 @@ def cmd_skill(argv: list[str]) -> None:
 
 # -- is this the latest visual-mode, and updating it ------------------------------------------------------------
 
-# The released version is the one in the plugin manifest on GitHub's main branch (CLAUDE.md: raised with every
-# release). Asking for it sends nothing but this request; VISUAL_MODE_UPDATE_CHECK_HOURS=0 turns it off.
+# There are no releases: what is on GitHub's main branch is the latest, and its version is the one in the plugin
+# manifest there (CLAUDE.md: raised with every change that reaches people). Asking for it sends nothing but this request; VISUAL_MODE_UPDATE_CHECK_HOURS=0 turns it off.
 LATEST_URL = os.environ.get("VISUAL_MODE_LATEST_URL", "https://raw.githubusercontent.com/simonharrer/visual-mode/"
                             "main/plugins/visual-mode/.claude-plugin/plugin.json")
 UPDATE_CHECK_HOURS = float(os.environ.get("VISUAL_MODE_UPDATE_CHECK_HOURS", "12"))
@@ -4309,7 +4324,7 @@ def version_key(v: str) -> tuple:
 
 
 def latest_version(fetch: bool = False, force: bool = False) -> str | None:
-    """The newest released version, or None when unknown. Without fetch only the remembered answer counts; with
+    """The version on GitHub's main branch (there are no releases: main is what people get), or None when unknown. Without fetch only the remembered answer counts; with
     fetch, GitHub is asked when that answer is older than UPDATE_CHECK_HOURS (always with force)."""
     try:
         known = json.loads(LATEST_FILE.read_text())
@@ -4333,7 +4348,7 @@ def latest_version(fetch: bool = False, force: bool = False) -> str | None:
 
 
 def newer_version(fetch: bool = False, force: bool = False) -> str | None:
-    """The released version when it is newer than the running one, else None."""
+    """The version on main when it is newer than the running one, else None."""
     latest = latest_version(fetch, force)
     if latest and VERSION and version_key(latest) > version_key(VERSION):
         return latest
@@ -4391,7 +4406,7 @@ def cmd_version() -> None:
         print(f"visual-mode {latest} is available. Update with: visual-mode update")
         sys.exit(1)
     print("This is the latest version." if version_key(latest) == version_key(VERSION or "0")
-          else f"Newer than the latest release ({latest}).")
+          else f"Newer than the version on main ({latest}).")
 
 
 def cmd_update(force: bool = False) -> None:
@@ -4401,6 +4416,9 @@ def cmd_update(force: bool = False) -> None:
     latest = latest_version(force=True)
     if latest and not newer_version() and not force:
         print(f"visual-mode {VERSION} is the latest version.")
+        if skill_problem():  # e.g. Claude Code's plugin still on an older version: update it from its marketplace
+            for line in skill_install(None):
+                print(line)
         return
     if not (repo / ".git").exists():
         sys.exit(f"visual-mode in {repo} is not a git checkout: update it with the installer:\n  {INSTALLER}")
