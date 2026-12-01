@@ -1709,6 +1709,12 @@ OPENAI_PIECE = 30.0  # seconds at most per request: the model returns text witho
 last_speech_service = ""  # how the last batch was transcribed, for its timeline
 
 
+def whisper_label() -> str:
+    """The whisper model in use, by its name: "Whisper Large v3 turbo"."""
+    file = Path(whisper_model()).name
+    return "Whisper " + next((m[1] for m in WHISPER_MODELS if m[0] == file), file)
+
+
 # -- transcription with the Mac's own speech recognition (`visual-mode speech apple`): SpeechAnalyzer, macOS 26 or
 # -- later, on this Mac, through the vmspeech helper (built on first use, a few seconds). Fast; whisper is better
 # -- with jargon. --------------------------------------------------------------------------------------------------
@@ -1940,7 +1946,8 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: st
     base = seg.actual_start + a
     service = service or speech_service()
     if service in ("openai", "mac"):
-        name = f"OpenAI {OPENAI_MODEL}" if service == "openai" else "the Mac's speech recognition"
+        name = (f"OpenAI {OPENAI_MODEL}, in the cloud" if service == "openai" else
+                "the Mac's speech recognition (SpeechAnalyzer), on this Mac")
         try:
             found, lang = openai_transcribe(wav, workdir, i) if service == "openai" else apple_transcribe(wav)
             last_speech_service = name
@@ -1948,9 +1955,9 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: st
             return collapse_loops([(base + x, base + y, t) for x, y, t in found if not is_junk(t)]), lang
         except Exception as e:  # noqa: BLE001
             log_exc(f"transcribe: {service} failed, using whisper on this Mac", e)
-            last_speech_service = f"whisper on this Mac ({name} failed: {str(e)[:120]})"
+            last_speech_service = f"{whisper_label()}, on this Mac ({name.split(',')[0]} failed: {str(e)[:120]})"
     else:
-        last_speech_service = f"whisper on this Mac ({Path(whisper_model()).name})"
+        last_speech_service = f"{whisper_label()}, on this Mac"
     out = workdir / f"speech-{i}"
     allowed = languages()
     data = run_whisper(wav, out, allowed[0] if len(allowed) == 1 else "auto")
@@ -2470,7 +2477,7 @@ def process_batch(job: dict, d: Path) -> dict:
     deliver = job.get("deliver") or deliver_mode()
     batch = {"no": no, "t0": t0, "t1": t1, "info": info, "deliver": deliver, "video_until": video_until,
              "video_forever": (KEEP_VIDEO or bool(again)) and video_until is None and (d / "video.json").exists(),
-             "speech": speech, "moments": rendered}
+             "speech": speech, "moments": rendered, "transcribed_with": last_speech_service if speech else ""}
     timeline = d / "timeline.md"
     timeline.write_text(timeline_md(batch))
     (d / "batch.json").write_text(json.dumps(batch, ensure_ascii=False))
@@ -4083,7 +4090,7 @@ def run_app() -> None:
         @objc.python_method
         def buildBatchWindow(self):
             """A window with one batch: when, how it was transcribed, and what was said, sentence by sentence."""
-            W, H = 520, 440
+            W, H = 600, 520
             w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
                 K.NSMakeRect(0, 0, W, H),
                 K.NSWindowStyleMaskTitled | K.NSWindowStyleMaskClosable | K.NSWindowStyleMaskResizable,
@@ -4092,7 +4099,7 @@ def run_app() -> None:
             w.setLevel_(K.NSStatusWindowLevel)  # not behind the widget
             w.setCollectionBehavior_(K.NSWindowCollectionBehaviorCanJoinAllSpaces
                                      | K.NSWindowCollectionBehaviorFullScreenAuxiliary)
-            w.setMinSize_(K.NSMakeSize(380, 240))
+            w.setMinSize_(K.NSMakeSize(560, 240))
             v = w.contentView()
             scroll = K.NSScrollView.alloc().initWithFrame_(K.NSMakeRect(12, 52, W - 24, H - 64))
             scroll.setHasVerticalScroller_(True)
@@ -4116,6 +4123,13 @@ def run_app() -> None:
 
             self.batch_finder = button("Show in Finder", "onBatchFinder:", 12, 130)
             self.batch_timeline = button("Open timeline", "onBatchTimeline:", 146, 120)
+            self.batch_shots = K.NSButton.checkboxWithTitle_target_action_("Screenshots", self, "onBatchShots:")
+            self.batch_shots.setFrame_(K.NSMakeRect(282, 16, 120, 20))
+            self.batch_shots.setAutoresizingMask_(K.NSViewMaxXMargin)
+            self.batch_shots.setToolTip_("Show the screenshots with what was said: where you pointed or clicked, "
+                                         "and what the screen did. Click a picture's line to see the whole screen")
+            self.batch_shots.setState_(1 if config_value("batch_screenshots", False) else 0)
+            v.addSubview_(self.batch_shots)
             self.batch_again = button("Transcribe again", "onBatchAgain:", W - 12 - 150, 150, right=True)
             self.batch_again.setToolTip_(f"Transcribe this batch again from its video, with the speech picked in "
                                          f"the options; its timeline is made anew")
@@ -4132,7 +4146,8 @@ def run_app() -> None:
                 mtime = (d / "batch.json").stat().st_mtime if d else None
             except OSError:
                 mtime = None
-            key = (no, mtime, state, self.batch_error)
+            shots = bool(config_value("batch_screenshots", False))
+            key = (no, mtime, state, self.batch_error, shots)
             if key == self.batch_key:
                 return
             self.batch_key = key
@@ -4160,13 +4175,47 @@ def run_app() -> None:
                 if note:
                     add(note + "\n\n", K.NSFont.boldSystemFontOfSize_(13),
                         K.NSColor.systemRedColor() if note == self.batch_error else label)
+            if info["model"]:
+                add(info["model"] + "\n", K.NSFont.boldSystemFontOfSize_(12), label)
             for line in info["head"]:
                 add(line + "\n", small, dim)
             if info["head"]:
                 add("\n", small, dim)
-            for at, text in info["speech"]:
-                add(f"{at}\t", mono, dim, para)
-                add(text + "\n", body, label, para)
+            shot_para = K.NSMutableParagraphStyle.alloc().init()
+            shot_para.setFirstLineHeadIndent_(44)
+            shot_para.setHeadIndent_(44)
+            shot_para.setParagraphSpacing_(8)
+            room = max(200.0, min(520.0, self.batchtext.frame().size.width - 2 * 10 - 44 - 16))
+            for item in info["items"] if shots else [{"at": a, "text": t, "shots": []} for a, t in info["speech"]]:
+                if item["text"]:
+                    add(f"{item['at']}\t", mono, dim, para)
+                    add(item["text"] + "\n", body, label, para)
+                for shot in item["shots"]:
+                    image = K.NSImage.alloc().initWithContentsOfFile_(shot["img"])
+                    if image is None:
+                        continue
+                    size = image.size()
+                    scale = min(1.0, room / max(1.0, size.width), 260 / max(1.0, size.height))
+                    att = K.NSTextAttachment.alloc().init()
+                    att.setImage_(image)
+                    att.setBounds_(K.NSMakeRect(0, 0, size.width * scale, size.height * scale))
+                    pic = K.NSMutableAttributedString.alloc().initWithAttributedString_(
+                        K.NSAttributedString.attributedStringWithAttachment_(att))
+                    pic.addAttribute_value_range_(K.NSParagraphStyleAttributeName, shot_para, (0, pic.length()))
+                    if not item["text"]:  # a moment without speech: its time and what it is, above the picture
+                        add(f"{item['at']}\t", mono, dim, para)
+                        add(shot["label"] + "\n", small, dim, para)
+                    out.appendAttributedString_(pic)
+                    add("\n", small, dim, shot_para)
+                    caption = K.NSMutableAttributedString.alloc().initWithString_attributes_(
+                        f"{shot['label']} · whole screen ↗\n" if item["text"] else "whole screen ↗\n",
+                        {K.NSFontAttributeName: small, K.NSForegroundColorAttributeName: dim,
+                         K.NSParagraphStyleAttributeName: shot_para})
+                    if shot["full"]:
+                        caption.addAttribute_value_range_(K.NSLinkAttributeName,
+                                                          K.NSURL.fileURLWithPath_(shot["full"]),
+                                                          (0, caption.length() - 1))
+                    out.appendAttributedString_(caption)
             if info["head"] and not info["speech"]:
                 add("Nothing was said.\n", body, dim)
             self.batchtext.textStorage().setAttributedString_(out)
@@ -4176,6 +4225,11 @@ def run_app() -> None:
             self.batch_finder.setEnabled_(info["dir"] is not None)
             self.batch_timeline.setEnabled_(info["timeline"])
             self.batch_again.setEnabled_(info["again"] and not state.startswith(("processing", "transcribing")))
+
+        def onBatchShots_(self, sender):
+            set_config("batch_screenshots", bool(sender.state()))
+            log("ui batch screenshots", shown=bool(sender.state()))
+            self.batch_key = None
 
         def onBatchFinder_(self, sender):
             d = batch_dir(self.batch_shown)
@@ -4615,6 +4669,16 @@ def run_app() -> None:
     app = K.NSApplication.sharedApplication()
     app.setActivationPolicy_(K.NSApplicationActivationPolicyAccessory)
     app.setApplicationIconImage_(logo_image(256, tile=True))  # shown in the app's dialogs
+    # An Edit menu, never shown (an accessory app has no menu bar), so that ⌘V, ⌘C, ⌘X, ⌘A and ⌘Z work in text
+    # fields such as the OpenAI key: AppKit finds those shortcuts through the main menu
+    main_menu, edit_item = K.NSMenu.alloc().init(), K.NSMenuItem.alloc().init()
+    edit = K.NSMenu.alloc().initWithTitle_("Edit")
+    for title, action, key in (("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
+                               ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")):
+        edit.addItemWithTitle_action_keyEquivalent_(title, action, key)
+    edit_item.setSubmenu_(edit)
+    main_menu.addItem_(edit_item)
+    app.setMainMenu_(main_menu)
     ui = VisualModeUI.alloc().init().build()
     ctl.update_screens(all_screens())
     start_id = screen_info(ui.panel.screen() or K.NSScreen.mainScreen())["id"]
@@ -5335,7 +5399,8 @@ def batch_summary(no: int, state: str = "") -> dict:
     """What the widget's batch window shows: {"head": [lines], "speech": [(m:ss, text)], "note": str,
     "dir": Path | None, "timeline": bool, "again": bool (can be transcribed again)}."""
     d = batch_dir(no)
-    out = {"head": [], "speech": [], "note": "", "dir": d, "timeline": False, "again": False}
+    out = {"head": [], "speech": [], "items": [], "note": "", "model": "", "dir": d, "timeline": False,
+           "again": False}
     bj = d / "batch.json" if d else None
     if not bj or not bj.exists():
         out["note"] = ("Processing…" if state.startswith(("processing", "transcribing")) else
@@ -5345,15 +5410,50 @@ def batch_summary(no: int, state: str = "") -> dict:
         return out
     b = json.loads(bj.read_text())
     t0 = b["t0"]
-    out["head"] = [line.removeprefix("- ") for line in b.get("info", [])]
+    out["head"] = [line.removeprefix("- ") for line in b.get("info", []) if not line.startswith("- Transcribed with")]
+    said = next((line.removeprefix("- Transcribed with ") for line in b.get("info", [])
+                 if line.startswith("- Transcribed with")), "")
+    model = b.get("transcribed_with") or said.split(", again at")[0]
+    for file, name, *_ in WHISPER_MODELS:  # older batches name the model's file
+        model = model.replace(f"whisper on this Mac ({file})", f"Whisper {name}, on this Mac")
+    model = re.sub(r"\s+", " ", model.replace("whisper on this Mac (", "Whisper, on this Mac ("))
+    model = model if len(model) < 200 else model[:197] + "…)"
+    out["model"] = ("Transcribed with " + model if model
+                    else "Transcribed with: not recorded (a batch from before visual-mode 1.2)" if b.get("speech")
+                    else "")
+    if said and " again at " in said:  # transcribed again: when, and where the first timeline is
+        out["head"].append("Transcribed again at" + said.split(" again at", 1)[1].rstrip(")") + ")")
     out["head"].append(f"{len(b.get('moments', []))} moments · {d.name}")
     sentences: list[list] = []  # whisper cuts its lines at 90 characters: shown as whole sentences again
-    for a, _, text in b.get("speech", []):
+    of_segment = {}  # speech line -> its sentence
+    for k, (a, _, text) in enumerate(b.get("speech", [])):
         if sentences and not re.search(r"[.!?…]['\")]?$", sentences[-1][1].strip()):
             sentences[-1][1] += " " + text.strip()
         else:
             sentences.append([a, text.strip()])
+        of_segment[k] = len(sentences) - 1
     out["speech"] = [(fmt_dur(a - t0), text) for a, text in sentences]
+    # what the window shows with its screenshots: each sentence with the moments said during it, and the moments
+    # without speech (a click, what the screen did, the end) at their place in time
+    items = [{"t": a, "at": fmt_dur(a - t0), "text": text, "shots": []} for a, text in sentences]
+    names = {"point": "pointing", "click": "click", "change": "the screen changed", "flash": "shown briefly",
+             "end": "at the end"}
+    for m in b.get("moments", []):
+        img = m.get("img") or {}
+        shots = [{"img": img.get("zoom") or img.get("full"), "full": img.get("full"),
+                  "label": names.get(m.get("kind"), m.get("kind") or "")}]
+        after = (m.get("after") or {}).get("img") or {}
+        if after.get("full"):
+            shots.append({"img": after.get("zoom") or after.get("full"), "full": after["full"],
+                          "label": "after the click"})
+        shots = [x for x in shots if x["img"]]
+        if not shots:
+            continue
+        if m.get("speech") is not None and m["speech"] in of_segment:
+            items[of_segment[m["speech"]]]["shots"] += shots
+        else:
+            items.append({"t": m["t"], "at": fmt_dur(m["t"] - t0), "text": "", "shots": shots})
+    out["items"] = sorted(items, key=lambda x: x["t"])
     out["timeline"] = (d / "timeline.md").exists()
     try:
         video = json.loads((d / "video.json").read_text())
