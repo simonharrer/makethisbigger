@@ -293,7 +293,7 @@ The recorder is built so that a batch cannot get lost:
   SIGKILL) and replaced. The batch notes the gap ("Recording gaps … anything said then is missing").
   After 3 failures in a row recording stops and the agent gets an error event.
 - **Each batch is made in a process of its own** (`visual-mode.py process-batch`): cutting the video, the
-  frames and the transcription do not slow the widget down. The frames are rendered four at a time. When the widget quits, an unfinished batch is stopped
+  frames and the transcription do not slow the widget down. The frames are rendered several at a time (up to four, half the processor cores). When the widget quits, an unfinished batch is stopped
   and made again from its chunks at the next start.
 - **Chunks stay until their batch is processed.** If processing fails, the batch folder keeps its raw
   video and `job.json`, and the agent gets an error with the hint `visual-mode retry <n>`.

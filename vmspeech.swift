@@ -79,8 +79,18 @@ func freeSlot(for locale: Locale, keep: [Locale]) async {
     }
 }
 
-/// Make sure the model is there: true when it is. within: give up after that many seconds (the download goes on
-/// in macOS); nil: wait until it is done.
+/// How a download that nothing waits for ended (set from its own task, read while polling).
+final class Outcome: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: Result<Void, Error>? = nil
+    func set(_ r: Result<Void, Error>) { lock.lock(); result = r; lock.unlock() }
+    func get() -> Result<Void, Error>? { lock.lock(); defer { lock.unlock() }; return result }
+}
+
+/// Make sure the model is there: true when it is. within: give up after that many seconds; the download is a task
+/// of its own that nothing waits for, so giving up returns at once (a task group would wait for the download, and
+/// cancelling it would stop it). It ends with this process; the widget's --prepare downloads it in full. nil: wait
+/// until it is done.
 @available(macOS 26, *)
 func ensureModel(_ locale: Locale, keep: [Locale], within seconds: Double?) async throws -> Bool {
     let module = transcriber(locale)
@@ -95,13 +105,19 @@ func ensureModel(_ locale: Locale, keep: [Locale], within seconds: Double?) asyn
         try await request.downloadAndInstall()
         return true
     }
-    return try await withThrowingTaskGroup(of: Bool.self) { group in
-        group.addTask { try await request.downloadAndInstall(); return true }
-        group.addTask { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); return false }
-        let first = try await group.next() ?? false
-        group.cancelAll()
-        return first
+    let outcome = Outcome()
+    Task {
+        do { try await request.downloadAndInstall(); outcome.set(.success(())) } catch { outcome.set(.failure(error)) }
     }
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        switch outcome.get() {
+        case .success?: return true
+        case .failure(let error)?: throw error
+        case nil: try await Task.sleep(nanoseconds: 200_000_000)
+        }
+    }
+    return false
 }
 
 @available(macOS 26, *)

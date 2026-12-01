@@ -805,7 +805,8 @@ class Controller:
         self.last_batch: dict | None = None
         self.history: deque = deque(maxlen=20)  # newest first: sent batches and their fate
         self.busy = 0
-        self.child: subprocess.Popen | None = None  # the process making the current batch (process_in_child)
+        self.child: subprocess.Popen | None = None  # the process making the current batch (Controller._process)
+        self.quitting = False  # set by shutdown: a batch it stops is made again at the next start
         self.want_options = False  # `visual-mode options`: the widget shows the options window
         self.want_batch: int | None = None  # `visual-mode show <n>`: the widget shows the batch window
         self.batch_no = self._next_batch_no()
@@ -1269,6 +1270,11 @@ class Controller:
                 if not job.get("retry"):
                     self._consume(job["t1"])
             except Exception as e:  # noqa: BLE001
+                if self.quitting:  # stopped by quitting: its chunks stay, and the next start makes it again
+                    log("batch left for the next start (quitting)", batch=job["no"], error=str(e)[:200])
+                    if not job.get("dir"):  # a new batch's half-made folder (not one made again from its video)
+                        shutil.rmtree(d, ignore_errors=True)
+                    continue
                 log_exc("batch processing failed", e, batch=job["no"])
                 kept = not job.get("from_video") and keep_raw(job, d)
                 hint = f"; raw video kept, retry with: visual-mode retry {job['no']}" if kept else ""
@@ -1289,7 +1295,9 @@ class Controller:
         """process_batch in a process of its own (`visual-mode.py process-batch`): the frames, ffmpeg and the
         transcription then do not hold the widget's Python while it draws."""
         global _last_language
-        work = d / "process.json"
+        # outside the batch folder: a batch with nothing said deletes its folder
+        work = HOME / "processing" / f"batch-{job['no']:04d}.json"
+        work.parent.mkdir(parents=True, exist_ok=True)
         work.write_text(json.dumps({"job": {k: v for k, v in job.items() if k not in ("entry", "recs")}, "dir": str(d),
                                     "language": _last_language}, ensure_ascii=False))
         with (HOME / "app.log").open("a") as out:
@@ -1356,11 +1364,35 @@ class Controller:
             rec, self.rec, self.recording = self.rec, None, False
         if rec:
             rec.stop()
+        self.quitting = True
         child = self.child
         if child and child.poll() is None:  # unfinished, it is made again from the recording at the next start
             log("shutdown: stopping the batch process", pid=child.pid)
             child.terminate()
         self.wait_stopped()  # paused just before: its last chunk is still being written
+
+
+def process_alive(pid: int) -> bool:
+    """Whether the process pid still runs. On Windows asked directly: there os.getppid() keeps naming a parent
+    that has ended."""
+    if not WINDOWS:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    import ctypes
+
+    kernel = ctypes.windll.kernel32
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    code = ctypes.c_ulong()
+    ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+    kernel.CloseHandle(handle)
+    return bool(ok) and code.value == 259  # STILL_ACTIVE
 
 
 class BatchFailed(RuntimeError):
@@ -1380,7 +1412,7 @@ def cmd_process_batch(path: str) -> None:
     def orphaned():
         while True:
             time.sleep(1)
-            if os.getppid() != parent:
+            if not process_alive(parent) or (not WINDOWS and os.getppid() != parent):
                 log("batch process: the widget ended, stopping", batch=task["job"].get("no"))
                 os._exit(1)
 

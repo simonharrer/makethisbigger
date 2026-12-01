@@ -319,3 +319,66 @@ def test_weak_cues_count_only_with_a_screen_change():
 def test_a_cue_goes_to_the_nearest_sentence_that_has_the_word():
     speech = [(T0 + 0, T0 + 3, "Warum ist das so?"), (T0 + 3.2, T0 + 5, "Ich verstehe das ja hier.")]
     assert vm.spoken_cues([(T0 + 3.0, T0 + 3.1, "hier")], speech, []) == [(T0 + 3.0, "hier", 1)]
+
+
+# -- the batch process --------------------------------------------------------------------------------------------
+
+class Widget:
+    """What Controller._process and _worker need of a Controller."""
+    child = None
+    quitting = False
+
+
+def a_job(no):
+    return {"no": no, "t0": T0, "t1": T0 + 10, "samples": [], "apps": [], "manual": False, "parts": [],
+            "deliver": {"mode": "pr"}}
+
+
+def test_a_batch_with_nothing_recorded_is_skipped_by_the_batch_process():
+    d = vm.BATCHES / "0011-20270115-100000"
+    d.mkdir(parents=True)
+    result = vm.Controller._process(Widget(), a_job(11), d)
+    assert result == {"batch": 11, "skipped": True, "moments": 0}
+    assert not d.exists()  # the skipped batch's folder is gone, and nothing failed writing into it
+    assert not list((vm.HOME / "processing").glob("*"))
+    last = json.loads(vm.READY.read_text().splitlines()[-1])
+    assert last["batch"] == 11 and last["skipped"] == "nothing recorded"
+
+
+def test_a_batch_the_process_could_not_make_fails():
+    d = vm.BATCHES / "0012-20270115-100000"
+    d.mkdir(parents=True)
+    job = dict(a_job(12), manual=True)  # sent by hand: nothing recorded is an error, not a skip
+    with pytest.raises(vm.BatchFailed, match="no recorded video"):
+        vm.Controller._process(Widget(), job, d)
+    assert not list((vm.HOME / "processing").glob("*"))
+
+
+def test_quitting_leaves_the_batch_for_the_next_start(monkeypatch):
+    widget = Widget()
+    widget.quitting, widget.busy, widget.jobs = True, 0, vm.queue.Queue()
+    widget.lock, widget.status = vm.threading.Lock(), ""
+    consumed, emitted = [], []
+    widget._consume = consumed.append
+    monkeypatch.setattr(vm, "emit", emitted.append)
+    monkeypatch.setattr(vm, "keep_raw", lambda *a: pytest.fail("keep_raw while quitting"))
+
+    tried = vm.threading.Event()
+
+    def stopped(job, d):
+        tried.set()
+        raise vm.BatchFailed("the batch process ended with code -15 (see app.log)")
+
+    widget._process = stopped
+    widget._parts = lambda job: []
+    job = dict(a_job(13), entry={"state": "processing"})
+    widget.jobs.put(job)
+    worker = vm.threading.Thread(target=vm.Controller._worker, args=(widget,), daemon=True)
+    worker.start()
+    assert tried.wait(5)
+    for _ in range(50):
+        if widget.busy == 0:
+            break
+        vm.time.sleep(0.05)
+    assert consumed == [] and emitted == []  # no error for the agent, and the chunks stay for the next start
+    assert not list(vm.BATCHES.glob("0013-*"))  # its half-made folder is gone
