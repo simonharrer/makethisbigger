@@ -32,6 +32,8 @@ Commands:
   visual-mode frames <n> --at <0:12 | "words said"> | --from 0:10 --to 0:14  [--count 8] [--full]
                            a closer look: more frames around a moment, from the video a batch keeps for
                            VISUAL_MODE_VIDEO_HOURS (24); prints their paths and one sheet with all of them
+  visual-mode show [n]         open the window with batch n (default: the latest): what was said, when, and
+                           how it was transcribed (also: click a batch in the widget's Log)
   visual-mode retry <n>        process a failed batch again from the raw video it kept
   visual-mode retranscribe <n> [mac|whisper|openai] [--send]   transcribe batch n again from its kept video
                            (with sound, from visual-mode 1.2.1 on) and make its frames and timeline anew;
@@ -58,7 +60,8 @@ Commands:
                            (macOS 26+, fast, weaker with jargon), whisper = whisper.cpp on this Mac (default),
                            openai = OpenAI in the cloud (better with German and jargon; sends the sound to OpenAI,
                            costs per minute)
-  visual-mode openai-key [<key>|off]  save the OpenAI API key in the Keychain (asks for it when not given)
+  visual-mode openai-key [<key>|off|test]  save the OpenAI API key in the Keychain (asks for it when not
+                           given); test: try it with one second of silence
   visual-mode options          open the options window (microphone, auto-send, transcription, shortcuts, …)
   visual-mode auto <sec|off>   send automatically every <sec> seconds
   visual-mode say <text>       show a message from the agent in the widget
@@ -773,6 +776,7 @@ class Controller:
         self.recorders: list[Recorder] = []  # recorders whose chunks are not all consumed yet
         self.rec_since: float | None = None  # start of content not yet sent (the last cut)
         self.restarting = False  # a recorder is being replaced (screen switch or watchdog)
+        self.stopping: threading.Thread | None = None  # a paused recorder finishing its last chunk
         self.restarts = 0  # watchdog restarts in a row without a new chunk
         self.next_watch = 0.0
         self.auto = 0
@@ -793,6 +797,7 @@ class Controller:
         self.history: deque = deque(maxlen=20)  # newest first: sent batches and their fate
         self.busy = 0
         self.want_options = False  # `visual-mode options`: the widget shows the options window
+        self.want_batch: int | None = None  # `visual-mode show <n>`: the widget shows the batch window
         self.batch_no = self._next_batch_no()
         self.jobs: queue.Queue = queue.Queue()
         self._recover()
@@ -846,6 +851,7 @@ class Controller:
 
     def start(self) -> dict:
         log("action start", recording=self.recording, screen=self.screen and self.screen["label"])
+        self.wait_stopped()  # Resume right after Pause: one recorder at a time
         while self.restarting:
             time.sleep(0.05)
         with self.lock:
@@ -869,6 +875,8 @@ class Controller:
         return self.state()
 
     def stop(self) -> dict:
+        """Pause at once: the recorder finishes its last chunk in the background (up to 2 s). A batch sent
+        meanwhile waits for that chunk (see _parts); Resume and quitting wait for the recorder to end."""
         log("action stop (pause)", recording=self.recording)
         while self.restarting:
             time.sleep(0.05)
@@ -876,10 +884,17 @@ class Controller:
             if not self.recording:
                 return self.state()
             rec, self.rec, self.recording, self.next_auto = self.rec, None, False, None
-        rec.stop()
-        with self.lock:
+            rec.stopped_at = rec.stopped_at or now()  # the unsent time stops growing now, not when ffmpeg ends
             self.status = "Paused"
+        self.stopping = threading.Thread(target=rec.stop, daemon=True, name=f"stop-{rec.name}")
+        self.stopping.start()
         return self.state()
+
+    def wait_stopped(self) -> None:
+        """Wait for a recorder that is still finishing its last chunk after a pause."""
+        stopping = getattr(self, "stopping", None)
+        if stopping is not None and stopping.is_alive():
+            stopping.join(timeout=15)
 
     def toggle(self) -> dict:
         return self.stop() if self.recording else self.start()
@@ -1308,6 +1323,7 @@ class Controller:
             rec, self.rec, self.recording = self.rec, None, False
         if rec:
             rec.stop()
+        self.wait_stopped()  # paused just before: its last chunk is still being written
 
 
 def save_job(job: dict, d: Path) -> None:
@@ -1842,12 +1858,39 @@ def openai_request(piece: Path, allowed: list[str], words: str) -> tuple[str, st
         with urllib.request.urlopen(req, timeout=120) as r:
             data = json.loads(r.read().decode(errors="replace"))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")[:300]
-        raise RuntimeError(f"OpenAI answered {e.code}: {detail}") from None
+        detail = e.read().decode(errors="replace")
+        try:
+            detail = json.loads(detail)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise RuntimeError(f"OpenAI answered {e.code}: {' '.join(str(detail).split())[:300]}") from None
     langs = data.get("languages") or data.get("language") or []
     first = langs[0] if isinstance(langs, list) and langs else langs
     lang = first.get("language") or first.get("code") if isinstance(first, dict) else first
     return str(data.get("text") or "").strip(), (str(lang).lower()[:2] if lang else None)
+
+
+def openai_test() -> tuple[bool, str]:
+    """Try the key: transcribe one second of silence (costs next to nothing). A real request also shows what
+    only a transcription shows, such as an account without credits."""
+    if not openai_key():
+        return False, "No API key saved"
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "test.wav"
+        subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-t", "1", "-i",
+                        "anullsrc=r=16000:cl=mono", str(wav)], check=True)
+        try:
+            openai_request(wav, [], "")
+        except Exception as e:  # noqa: BLE001
+            log("openai key test failed", error=str(e)[:200])
+            text = str(e)
+            short = ("No credits left on the OpenAI account" if "credits" in text else
+                     "The key is not valid" if " 401" in text else
+                     "OpenAI is busy or limits this key: try again later" if " 429" in text else "")
+            return False, f"{short} ({text})" if short else text
+    log("openai key test ok", model=OPENAI_MODEL)
+    return True, f"The key works: {OPENAI_MODEL} answered"
 
 
 def openai_transcribe(wav: Path, workdir: Path, i: int) -> tuple[list, str | None]:
@@ -2880,6 +2923,12 @@ def api_handler(ctl, quit_soon):
                 if u.path == "/options":
                     ctl.want_options = True
                     return self.reply({"ok": True})
+                if u.path == "/show":
+                    d = batch_dir(int(q["batch"][0]) if q.get("batch", [""])[0].isdigit() else None)
+                    if not d:
+                        return self.reply({"ok": False, "error": "no such batch"})
+                    ctl.want_batch = int(d.name.split("-")[0])
+                    return self.reply({"ok": True, "batch": ctl.want_batch})
                 if u.path == "/quit":
                     self.reply({"ok": True})
                     quit_soon()
@@ -2900,6 +2949,9 @@ def run_app() -> None:
     import Quartz
     from PyObjCTools import AppHelper
 
+    # The widget's main thread gets the interpreter back sooner from a busy batch worker (default 5 ms): every
+    # AppKit call releases it, so a refresh waited up to 5 ms per call while a batch was processed.
+    sys.setswitchinterval(0.001)
     HOME.mkdir(parents=True, exist_ok=True)
     threading.excepthook = _log_uncaught
     leftovers = sorted(p.name for p in RAW.glob("*")) if RAW.exists() else []
@@ -3364,11 +3416,20 @@ def run_app() -> None:
             self.histbtn.setTarget_(self)
             self.histbtn.setAction_("onHistory:")
             v.addSubview_(self.histbtn)
-            self.hist_icons, self.hist = [], []
+            self.hist_icons, self.hist, self.hist_hits = [], [], []
             for i in range(4):
                 top = 225 + 17 * i
                 self.hist_icons.append(icon(R(11, top, 15, 15), "circle", 11, tertiary))
                 self.hist.append(label(R(30, top, W - 42, 15), 11, secondary, mono=True))
+                hit = VisualModeButton.alloc().initWithFrame_(R(8, top, W - 16, 17))  # click: the batch window
+                hit.setBordered_(False)
+                hit.setTransparent_(True)
+                hit.setTag_(i)
+                hit.setTarget_(self)
+                hit.setAction_("onHistRow:")
+                hit.setToolTip_("Show this batch: what was said")
+                v.addSubview_(hit)
+                self.hist_hits.append(hit)
 
             # footer: build + quit
             self.build_lbl = VisualModeButton.alloc().initWithFrame_(R(12, H - 23, W - 60 - 104, 14))
@@ -3425,6 +3486,7 @@ def run_app() -> None:
             self.n = 0
             self.acting = None  # (button, title) while a clicked action runs: shown at once
             self.hist_cache: dict = {}  # what each history row shows, to redraw only on change
+            self.ui_cache: dict = {}  # what the labels show, likewise
             self.tick_error_logged = 0.0
             self.fast_until = 0.0  # refresh at full rate until then (right after a click)
             self.slow_logged = 0.0
@@ -3524,7 +3586,7 @@ def run_app() -> None:
             self.model_items = []
             self.model_info = text(R(180, 260, W - 200, 16), "", 11, hint)
             # with OpenAI picked, the API key goes where the model info is (kept in the Keychain, never shown)
-            self.keyfield = K.NSSecureTextField.alloc().initWithFrame_(R(180, 257, W - 200, 22))
+            self.keyfield = K.NSSecureTextField.alloc().initWithFrame_(R(180, 257, W - 200 - 68, 22))
             self.keyfield.setTarget_(self)
             self.keyfield.setAction_("onOpenAIKey:")
             self.keyfield.cell().setSendsActionOnEndEditing_(True)
@@ -3532,6 +3594,13 @@ def run_app() -> None:
                                       "Keychain. Empty field: the saved key stays")
             self.keyfield.setHidden_(True)
             v.addSubview_(self.keyfield)
+            self.keytest = K.NSButton.buttonWithTitle_target_action_("Test", self, "onOpenAITest:")
+            self.keytest.setFrame_(R(W - 20 - 62, 255, 62, 26))
+            self.keytest.setToolTip_("Send one second of silence to OpenAI with the saved key: shows whether the "
+                                     "key works and the account can transcribe (costs next to nothing)")
+            self.keytest.setHidden_(True)
+            v.addSubview_(self.keytest)
+            self.key_result = None  # (ok, text) of the last test, shown in the key field until the key changes
             row_label(284, "Words to expect")
             self.words = field(R(180, 282, W - 200, 22), "onWords:", "e.g. Entropy Data, ODCS, Orchard",
                                "Names and terms whisper should spell right: product names, colleagues, jargon")
@@ -3614,9 +3683,22 @@ def run_app() -> None:
                 set_config("words", value)
                 log("ui words to expect", words=value)
 
+        def onOpenAITest_(self, sender):
+            log("ui click: openai key test")
+            self.key_testing = True
+            self.options_key = None
+
+            def run():  # AppKit is only touched from the main thread: the refresh redraws the window
+                self.key_result = openai_test()
+                self.key_testing = False
+                self.options_key = None
+
+            threading.Thread(target=run, daemon=True, name="ui:openai test").start()
+
         def onOpenAIKey_(self, sender):
             value = str(sender.stringValue()).strip()
             sender.setStringValue_("")
+            self.key_result = None
             if value:
                 try:
                     set_openai_key(value)
@@ -3663,7 +3745,8 @@ def run_app() -> None:
             picked_service = picked_speech()
             cloud = picked_service == "openai"
             has_key = bool(openai_key()) if cloud else False
-            key = (langs, model, tuple(installed), tuple(sorted(downloads.items())), hours, picked_service, has_key)
+            key = (langs, model, tuple(installed), tuple(sorted(downloads.items())), hours, picked_service, has_key,
+                   getattr(self, "key_testing", False), getattr(self, "key_result", None))
             if key != self.options_key:
                 self.options_key = key
                 langs_offered = [("en,de", "English and German"), ("en", "English"), ("de", "German"),
@@ -3691,10 +3774,19 @@ def run_app() -> None:
                 self.modelpick.selectItemAtIndex_(self.model_items.index(picked) if picked in self.model_items
                                                   else 0)
                 self.keyfield.setHidden_(not cloud)
+                self.keytest.setHidden_(not cloud)
+                testing = getattr(self, "key_testing", False)
+                self.keytest.setEnabled_(has_key and not testing)
+                self.keytest.setTitle_("…" if testing else "Test")
                 self.model_info.setHidden_(cloud)
+                result = getattr(self, "key_result", None)
                 self.keyfield.setPlaceholderString_(
-                    "Key saved in the Keychain · paste a new one to replace it" if has_key
+                    ("✓ " if result[0] else "✗ ") + result[1] if result and has_key
+                    else "Key saved in the Keychain · paste a new one to replace it" if has_key
                     else "Paste your OpenAI API key (sk-…)")
+                self.keyfield.setToolTip_(result[1] if result and has_key else
+                                          "Your OpenAI API key (platform.openai.com → API keys). Kept in the macOS "
+                                          "Keychain. Empty field: the saved key stays")
                 info = ("Runs on this Mac with macOS's own recognizer; it downloads a language on first use."
                         if picked_service == "mac" else "Runs on this Mac with whisper.cpp.")
                 for file, (done, total, error, running) in downloads.items():
@@ -3813,15 +3905,16 @@ def run_app() -> None:
             self.histbtn.setFrame_(R(8, top, 60, 17))
             self.stat.setFrame_(R(76, top + 1, W - 12 - 76, 15))  # status and errors: shown folded too
             top += 21
-            for view in [self.claude_icon, self.msg, *self.hist_icons, *self.hist]:
+            for view in [self.claude_icon, self.msg, *self.hist_icons, *self.hist, *self.hist_hits]:
                 view.setHidden_(not shown)
             if shown:
                 self.claude_icon.setFrame_(R(11, top, 16, 15))
                 self.msg.setFrame_(R(30, top, W - 42, 15))
                 top += 21
-                for i, (ic, lab) in enumerate(zip(self.hist_icons, self.hist)):
+                for i, (ic, lab, hit) in enumerate(zip(self.hist_icons, self.hist, self.hist_hits)):
                     ic.setFrame_(R(11, top + 17 * i, 15, 15))
                     lab.setFrame_(R(30, top + 17 * i, W - 42, 15))
+                    hit.setFrame_(R(8, top + 17 * i, W - 16, 17))
                 top += 4 * 17
             top += 4
             self.build_lbl.setFrame_(R(12, top, W - 60 - 104, 14))
@@ -3963,6 +4056,149 @@ def run_app() -> None:
             self.notebox.setState_(1 if shown else 0)
 
         @objc.python_method
+        def onHistRow_(self, sender):
+            hist = list(ctl.history)[:4]
+            i = int(sender.tag())
+            if i < len(hist):
+                log("ui click: batch", batch=hist[i]["batch"])
+                self.showBatch(hist[i]["batch"])
+
+        @objc.python_method
+        def showBatch(self, no):
+            if getattr(self, "batchwin", None) is None:
+                self.buildBatchWindow()
+            self.batch_shown, self.batch_key, self.batch_error, self.batch_scrolled = no, None, "", None
+            self.syncBatchWindow()
+            if not self.batchwin.isVisible():
+                f = self.panel.frame()  # next to the widget, like the options
+                bf = self.batchwin.frame()
+                x = f.origin.x - bf.size.width - 16
+                scr = self.panel.screen() or K.NSScreen.mainScreen()
+                if x < scr.visibleFrame().origin.x:
+                    x = f.origin.x + f.size.width + 16
+                self.batchwin.setFrameTopLeftPoint_(K.NSMakePoint(x, f.origin.y + f.size.height))
+            K.NSApp.activateIgnoringOtherApps_(True)
+            self.batchwin.makeKeyAndOrderFront_(None)
+
+        @objc.python_method
+        def buildBatchWindow(self):
+            """A window with one batch: when, how it was transcribed, and what was said, sentence by sentence."""
+            W, H = 520, 440
+            w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+                K.NSMakeRect(0, 0, W, H),
+                K.NSWindowStyleMaskTitled | K.NSWindowStyleMaskClosable | K.NSWindowStyleMaskResizable,
+                K.NSBackingStoreBuffered, False)
+            w.setReleasedWhenClosed_(False)
+            w.setLevel_(K.NSStatusWindowLevel)  # not behind the widget
+            w.setCollectionBehavior_(K.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                     | K.NSWindowCollectionBehaviorFullScreenAuxiliary)
+            w.setMinSize_(K.NSMakeSize(380, 240))
+            v = w.contentView()
+            scroll = K.NSScrollView.alloc().initWithFrame_(K.NSMakeRect(12, 52, W - 24, H - 64))
+            scroll.setHasVerticalScroller_(True)
+            scroll.setBorderType_(K.NSBezelBorder)
+            scroll.setAutoresizingMask_(K.NSViewWidthSizable | K.NSViewHeightSizable)
+            tv = K.NSTextView.alloc().initWithFrame_(scroll.contentView().bounds())
+            tv.setEditable_(False)
+            tv.setSelectable_(True)
+            tv.setTextContainerInset_(K.NSMakeSize(10, 10))
+            tv.setAutoresizingMask_(K.NSViewWidthSizable)
+            scroll.setDocumentView_(tv)
+            v.addSubview_(scroll)
+            self.batchtext = tv
+
+            def button(title, action, x, wd, right=False):
+                b = K.NSButton.buttonWithTitle_target_action_(title, self, action)
+                b.setFrame_(K.NSMakeRect(x, 12, wd, 28))
+                b.setAutoresizingMask_(K.NSViewMinXMargin if right else K.NSViewMaxXMargin)
+                v.addSubview_(b)
+                return b
+
+            self.batch_finder = button("Show in Finder", "onBatchFinder:", 12, 130)
+            self.batch_timeline = button("Open timeline", "onBatchTimeline:", 146, 120)
+            self.batch_again = button("Transcribe again", "onBatchAgain:", W - 12 - 150, 150, right=True)
+            self.batch_again.setToolTip_(f"Transcribe this batch again from its video, with the speech picked in "
+                                         f"the options; its timeline is made anew")
+            self.batchwin = w
+
+        @objc.python_method
+        def syncBatchWindow(self):
+            """The batch window from the batch's files; redrawn when they or the batch's state change."""
+            no = self.batch_shown
+            entry = next((h for h in ctl.history if h["batch"] == no), None)  # the latest: history is newest first
+            state = entry["state"] if entry else ""
+            d = batch_dir(no)
+            try:
+                mtime = (d / "batch.json").stat().st_mtime if d else None
+            except OSError:
+                mtime = None
+            key = (no, mtime, state, self.batch_error)
+            if key == self.batch_key:
+                return
+            self.batch_key = key
+            info = batch_summary(no, state)
+            self.batchwin.setTitle_(f"Batch #{no}")
+            body = K.NSFont.systemFontOfSize_(13)
+            small = K.NSFont.systemFontOfSize_(11)
+            mono = K.NSFont.monospacedDigitSystemFontOfSize_weight_(11, 0.0)
+            label = K.NSColor.labelColor()
+            dim = K.NSColor.secondaryLabelColor()
+            para = K.NSMutableParagraphStyle.alloc().init()
+            para.setHeadIndent_(44)  # a sentence's further lines start under its text, not under its time
+            para.setTabStops_([K.NSTextTab.alloc().initWithTextAlignment_location_options_(
+                K.NSTextAlignmentLeft, 44, {})])
+            para.setParagraphSpacing_(4)
+            out = K.NSMutableAttributedString.alloc().init()
+
+            def add(text, font, color, style=None):
+                attrs = {K.NSFontAttributeName: font, K.NSForegroundColorAttributeName: color}
+                if style is not None:
+                    attrs[K.NSParagraphStyleAttributeName] = style
+                out.appendAttributedString_(K.NSAttributedString.alloc().initWithString_attributes_(text, attrs))
+
+            for note in (self.batch_error, info["note"]):
+                if note:
+                    add(note + "\n\n", K.NSFont.boldSystemFontOfSize_(13),
+                        K.NSColor.systemRedColor() if note == self.batch_error else label)
+            for line in info["head"]:
+                add(line + "\n", small, dim)
+            if info["head"]:
+                add("\n", small, dim)
+            for at, text in info["speech"]:
+                add(f"{at}\t", mono, dim, para)
+                add(text + "\n", body, label, para)
+            if info["head"] and not info["speech"]:
+                add("Nothing was said.\n", body, dim)
+            self.batchtext.textStorage().setAttributedString_(out)
+            if getattr(self, "batch_scrolled", None) != no:  # a batch opens at its start; a redraw keeps the place
+                self.batch_scrolled = no
+                self.batchtext.scrollRangeToVisible_((0, 0))
+            self.batch_finder.setEnabled_(info["dir"] is not None)
+            self.batch_timeline.setEnabled_(info["timeline"])
+            self.batch_again.setEnabled_(info["again"] and not state.startswith(("processing", "transcribing")))
+
+        def onBatchFinder_(self, sender):
+            d = batch_dir(self.batch_shown)
+            if d:
+                subprocess.Popen(["open", "-R", str(d / "timeline.md") if (d / "timeline.md").exists() else str(d)])
+
+        def onBatchTimeline_(self, sender):
+            d = batch_dir(self.batch_shown)
+            if d and (d / "timeline.md").exists():
+                subprocess.Popen(["open", str(d / "timeline.md")])
+
+        def onBatchAgain_(self, sender):
+            no = self.batch_shown
+            log("ui click: transcribe again", batch=no)
+            self.batch_again.setEnabled_(False)
+
+            def run():
+                r = ctl.retranscribe(no)
+                self.batch_error = "" if r.get("ok") else r.get("error", "failed")
+                self.batch_key = None
+
+            threading.Thread(target=run, daemon=True, name="ui:transcribe again").start()
+
         def askBranch(self) -> str | None:
             """A small dialog for the branch name or pull request number (#123), with the open pull
             requests and recent branches of the repository Claude runs in as suggestions."""
@@ -4138,18 +4374,28 @@ def run_app() -> None:
         @objc.python_method
         def refresh(self):
             t = now()
+            laps = []  # (part, seconds): which part of a slow refresh took the time
+
+            def lap(part, since=[t]):
+                at = now()
+                laps.append((part, at - since[0]))
+                since[0] = at
+
             f = self.panel.frame()
             ctl.widget_frame = (f.origin.x, f.origin.y, f.size.width, f.size.height)
             if self.n % 30 == 0:
                 ctl.update_screens(all_screens())
+                lap("screens")
             loc = K.NSEvent.mouseLocation()
             inw = K.NSPointInRect(loc, f) and self.panel.isVisible()
             app = K.NSWorkspace.sharedWorkspace().frontmostApplication()
             ctl.sample(t, loc.x, loc.y, int(K.NSEvent.pressedMouseButtons()), bool(inw),
                        str(app.localizedName()) if app else "")
             ctl.tick()
+            lap("sample")
             self.n += 1
             if self.n % 6 and t > self.fast_until:  # 5 Hz, but 30 Hz right after a click
+                self.logSlow(t, laps)
                 return
             pos = (round(f.origin.x), round(f.origin.y + f.size.height))
             if pos != self.saved_pos:  # remembered for the next start
@@ -4161,11 +4407,25 @@ def run_app() -> None:
             if t - self.mic_checked > 3:  # microphones come and go
                 self.mic_checked = t
                 self.syncMic()
+                lap("mic")
                 self.syncShortcuts()
+                lap("shortcuts")
             if t - self.permissions_checked > 5 and (self.updating is None or self.updating.poll() is not None):
+                # checked in the background (the first check takes seconds), shown at the next refresh
                 self.permissions_checked = t
+                if not getattr(self, "perm_checking", False):
+                    self.perm_checking = True
+
+                    def check():
+                        try:
+                            self.perm_found = permission_problems()
+                        finally:
+                            self.perm_checking = False
+
+                    threading.Thread(target=check, daemon=True, name="permissions").start()
+            if getattr(self, "perm_found", None) is not None:
+                problems, self.perm_found = self.perm_found, None
                 self.banner_btn.setEnabled_(True)
-                problems = permission_problems()
                 if [p["text"] for p in problems] != [p["text"] for p in ctl.permission_problems]:
                     log("permissions", problems=" | ".join(p["text"] for p in problems) or "none")
                 ctl.permission_problems = problems
@@ -4173,20 +4433,32 @@ def run_app() -> None:
                 if problems:
                     self.banner_text.setStringValue_(" · ".join(p["text"] for p in problems))
                     self.banner_btn.setTitle_("Update" if problems[0]["kind"] in ("skill", "update") else "Settings")
+                lap("permissions")
             self.syncCompact()
+            lap("compact")
             rec = ctl.recording
             paused = ctl.paused_with_unsent()
             sync_overlays(self.panel)
+            lap("overlays")
             self.syncPicker()
             self.syncDeliver()
+            lap("pickers")
             self.syncNote()
             self.syncRing()
             self.syncStatusItem()
+            lap("note/ring/status item")
             if ctl.want_options:
                 ctl.want_options = False
                 self.showOptions()
+            if ctl.want_batch is not None:
+                no, ctl.want_batch = ctl.want_batch, None
+                self.showBatch(no)
             if self.options.isVisible():
                 self.syncOptions()
+                lap("options")
+            if getattr(self, "batchwin", None) is not None and self.batchwin.isVisible():
+                self.syncBatchWindow()
+                lap("batch window")
             if self.n % 900 == 0:  # every 30 s; fetches at most once a minute, in the background
                 refresh_suggestions()
                 refresh_latest()  # asks GitHub for the latest version at most every UPDATE_CHECK_HOURS
@@ -4223,12 +4495,23 @@ def run_app() -> None:
             acting = self.acting
             if acting:  # a clicked action still runs: keep showing that it is under way
                 style_button(acting[0], acting[1], "hourglass", neutral_bg, white, False)
+            lap("buttons")
+
+            # Only what changed goes to AppKit: each call has to win the interpreter lock back from the batch
+            # worker, so unchanged ones made the widget sluggish while a batch was processed.
+            cache = self.ui_cache
+
+            def put(view, what, value, setter):
+                if cache.get((id(view), what)) != value:
+                    cache[(id(view), what)] = value
+                    setter(value)
 
             # timer = recorded time not sent yet (frozen while paused)
-            self.timer.setStringValue_(fmt_dur(ctl.unsent_seconds()))
-            self.timer.setTextColor_(K.NSColor.systemRedColor() if rec else
-                                     K.NSColor.systemOrangeColor() if paused else
-                                     K.NSColor.tertiaryLabelColor())
+            put(self.timer, "text", fmt_dur(ctl.unsent_seconds()), self.timer.setStringValue_)
+            tc = "red" if rec else "orange" if paused else "dim"
+            put(self.timer, "color", tc, lambda v: self.timer.setTextColor_(
+                {"red": K.NSColor.systemRedColor, "orange": K.NSColor.systemOrangeColor,
+                 "dim": K.NSColor.tertiaryLabelColor}[v]()))
             if ctl.sending:
                 sub = "Sending…"
             elif rec:
@@ -4240,17 +4523,18 @@ def run_app() -> None:
                 sub = "Pick a screen to record"
             else:
                 sub = "Ready to record"
-            self.sub.setStringValue_(sub)
+            put(self.sub, "text", sub, self.sub.setStringValue_)
 
             busy = ctl.busy + ctl.jobs.qsize()
             quiet = ctl.status in ("Ready",) or ctl.status.startswith(("Will record", "Recording "))
-            self.stat.setStringValue_(("" if quiet else ctl.status)
-                                      + (f" ({busy} processing)" if busy > 1 else ""))
-            self.msg.setStringValue_(f"{fmt_ago(ctl.claude_msg_at)} · {ctl.claude_msg}"
-                                     if ctl.claude_msg and ctl.claude_msg_at else
-                                     ctl.claude_msg or "Waiting for your first batch")
-            self.msg.setTextColor_(K.NSColor.labelColor() if ctl.claude_msg else K.NSColor.tertiaryLabelColor())
-            self.msg.setToolTip_(ctl.claude_msg)
+            put(self.stat, "text", ("" if quiet else ctl.status) + (f" ({busy} processing)" if busy > 1 else ""),
+                self.stat.setStringValue_)
+            put(self.msg, "text", f"{fmt_ago(ctl.claude_msg_at)} · {ctl.claude_msg}"
+                if ctl.claude_msg and ctl.claude_msg_at else ctl.claude_msg or "Waiting for your first batch",
+                self.msg.setStringValue_)
+            put(self.msg, "color", bool(ctl.claude_msg), lambda v: self.msg.setTextColor_(
+                K.NSColor.labelColor() if v else K.NSColor.tertiaryLabelColor()))
+            put(self.msg, "tip", ctl.claude_msg, self.msg.setToolTip_)
 
             hist = list(ctl.history)[:4]
             for i, (ic, lab) in enumerate(zip(self.hist_icons, self.hist)):
@@ -4266,6 +4550,10 @@ def run_app() -> None:
                     sym, tint, what = "checkmark.circle.fill", K.NSColor.systemGreenColor(), st[2:].replace("Claude · ", "").replace("agent · ", "")
                 elif st.startswith("processing"):
                     sym, tint, what = "clock", K.NSColor.secondaryLabelColor(), "processing…"
+                elif st.startswith("transcribing"):
+                    sym, tint, what = "clock", K.NSColor.secondaryLabelColor(), "transcribing again…"
+                elif st.startswith("✓"):
+                    sym, tint, what = "checkmark.circle", K.NSColor.systemGreenColor(), st[2:]
                 elif st.startswith("skipped"):
                     sym, tint, what = "minus.circle", K.NSColor.tertiaryLabelColor(), "skipped, nothing said"
                 else:
@@ -4292,10 +4580,17 @@ def run_app() -> None:
                     lab.setAttributedStringValue_(K.NSAttributedString.alloc().initWithString_attributes_(text, {
                         K.NSFontAttributeName: lab.font(), K.NSForegroundColorAttributeName: lab.textColor(),
                         K.NSParagraphStyleAttributeName: self.hist_style}))
+            lap("labels/history")
+            self.logSlow(t, laps)
+
+        @objc.python_method
+        def logSlow(self, t, laps):
             took = now() - t
             if took > 0.05 and t - self.slow_logged > 10:  # a slow refresh delays the next click
                 self.slow_logged = t
-                log("slow ui refresh", ms=round(took * 1000))
+                top = sorted(laps, key=lambda p: -p[1])[:3]
+                log("slow ui refresh", ms=round(took * 1000), parts=" ".join(f"{p}:{d * 1000:.0f}" for p, d in top),
+                    threads=threading.active_count(), processing=ctl.busy + ctl.jobs.qsize())
 
 
     # -- HTTP API ---------------------------------------------------------------------------
@@ -5032,6 +5327,41 @@ def batch_dir(no: int | None = None) -> Path | None:
     return next(iter(sorted(BATCHES.glob(f"{int(no):04d}-*"))), None)
 
 
+def batch_summary(no: int, state: str = "") -> dict:
+    """What the widget's batch window shows: {"head": [lines], "speech": [(m:ss, text)], "note": str,
+    "dir": Path | None, "timeline": bool, "again": bool (can be transcribed again)}."""
+    d = batch_dir(no)
+    out = {"head": [], "speech": [], "note": "", "dir": d, "timeline": False, "again": False}
+    bj = d / "batch.json" if d else None
+    if not bj or not bj.exists():
+        out["note"] = ("Processing…" if state.startswith(("processing", "transcribing")) else
+                       "Skipped: nothing was said" if state.startswith("skipped") else
+                       "Failed: see the log (visual-mode retry <n> processes it again)" if state else
+                       "This batch is gone (deleted)")
+        return out
+    b = json.loads(bj.read_text())
+    t0 = b["t0"]
+    out["head"] = [line.removeprefix("- ") for line in b.get("info", [])]
+    out["head"].append(f"{len(b.get('moments', []))} moments · {d.name}")
+    sentences: list[list] = []  # whisper cuts its lines at 90 characters: shown as whole sentences again
+    for a, _, text in b.get("speech", []):
+        if sentences and not re.search(r"[.!?…]['\")]?$", sentences[-1][1].strip()):
+            sentences[-1][1] += " " + text.strip()
+        else:
+            sentences.append([a, text.strip()])
+    out["speech"] = [(fmt_dur(a - t0), text) for a, text in sentences]
+    out["timeline"] = (d / "timeline.md").exists()
+    try:
+        video = json.loads((d / "video.json").read_text())
+        out["again"] = bool(video.get("kept")) and any(
+            (d / c["file"]).exists() for c in video.get("clips", []))
+    except (OSError, ValueError):
+        pass
+    if state.startswith("transcribing"):
+        out["note"] = "Transcribing again…"
+    return out
+
+
 def fmt_tenths(sec: float) -> str:
     sec = max(0.0, sec)
     return f"{int(sec // 60)}:{sec % 60:04.1f}"
@@ -5378,6 +5708,11 @@ def main(argv: list[str]) -> None:
         elif cmd == "screen":
             which = " ".join(argv[2:])
             r = api("POST", "/screen?which=" + urllib.parse.quote(which))
+        elif cmd == "show":
+            arg = argv[2] if len(argv) > 2 else ""
+            if arg and not arg.isdigit():
+                sys.exit("usage: visual-mode show [batch number]   (the latest batch without a number)")
+            r = api("POST", f"/show?batch={arg}")
         elif cmd == "options":
             r = api("POST", "/options")
         elif cmd == "model":
@@ -5412,6 +5747,12 @@ def main(argv: list[str]) -> None:
             print({"mac": "mac: the Mac's own speech recognition, on this Mac",
                    "whisper": f"whisper: on this Mac ({Path(whisper_model()).name})",
                    "openai": f"openai: {OPENAI_MODEL} in the cloud (sound is sent to OpenAI)"}[speech_service()])
+            return
+        elif cmd == "openai-key" and len(argv) > 2 and argv[2] == "test":
+            ok, text = openai_test()
+            print(("ok: " if ok else "failed: ") + text)
+            if not ok:
+                sys.exit(1)
             return
         elif cmd == "openai-key":
             arg = argv[2] if len(argv) > 2 else None

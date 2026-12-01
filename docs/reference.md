@@ -14,7 +14,7 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | Deliver picker | Where the agent puts each batch's changes: a new pull request per batch from main, commits on main, one branch / pull request (asks for its name or #number), or no branch instructions (the batch says nothing about branches, commits or pull requests) |
 | Display button | Left of the gear: its menu picks the recorded display, or "No screen" to disable recording (the button turns orange then); remembered across restarts |
 | Gear button | Opens the options window (below) |
-| Log | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent |
+| Log | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent. Click a batch to see it in a window: when it was recorded, how it was transcribed, and what was said, sentence by sentence; with Show in Finder, Open timeline and Transcribe again (`visual-mode show <n>`) |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, or the agent skill is missing or outdated, or a newer visual-mode is out; its button opens Settings, updates the skill, or updates visual-mode (`visual-mode update`) |
 | Status, right of "Log" | What the tool is doing (sending, processing) and errors; shown folded too |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
@@ -34,7 +34,7 @@ applies at once and is remembered in `~/.visual-mode/config.json`.
 | Ring around the mouse cursor | A ring follows the mouse cursor on screen, grey while not recording, red while recording and orange while paused with something not sent yet, so that people watching your screen see where you point (`visual-mode ring`) |
 | Note on the recorded screen | The "Ready …" / "● REC …" note; the coloured frame stays (`visual-mode note`) |
 | Spoken languages | English and German (default), one of them, French, Spanish, or any language; anything else whisper detects is transcribed again in an allowed one (`visual-mode languages`) |
-| Speech | Who transcribes. The Mac's own speech recognition (macOS 26 or later; on this Mac, fast, weaker with jargon; macOS downloads a language on first use). Or a whisper model: Large v3 turbo (1.6 GB, best, installed by default), its compressed version (574 MB), Small (488 MB) or Base (148 MB, fastest). Picking one that is not there downloads it from Hugging Face, with the progress below the picker (`visual-mode model`). Or OpenAI's `gpt-transcribe` in the cloud: better with German and jargon, needs your OpenAI API key (pasted in the field below the picker, kept in the macOS Keychain), sends the sound to OpenAI and costs per minute. If the Mac's recognizer or OpenAI fails, the batch is transcribed with whisper (`visual-mode speech mac|whisper|openai`, `visual-mode openai-key`) |
+| Speech | Who transcribes. The Mac's own speech recognition (macOS 26 or later; on this Mac, fast, weaker with jargon; macOS downloads a language on first use). Or a whisper model: Large v3 turbo (1.6 GB, best, installed by default), its compressed version (574 MB), Small (488 MB) or Base (148 MB, fastest). Picking one that is not there downloads it from Hugging Face, with the progress below the picker (`visual-mode model`). Or OpenAI's `gpt-transcribe` in the cloud: better with German and jargon, needs your OpenAI API key (pasted in the field below the picker, kept in the macOS Keychain), sends the sound to OpenAI and costs per minute; **Test** next to the key sends one second of silence and shows whether the key works and the account can transcribe (e.g. no credits left). If the Mac's recognizer or OpenAI fails, the batch is transcribed with whisper (`visual-mode speech mac|whisper|openai`, `visual-mode openai-key`) |
 | Words to expect | Names and terms whisper should spell right (product names, colleagues, jargon), given to whisper as its prompt, or to OpenAI as keywords (`visual-mode words`) |
 | Shortcuts | System-wide keys for record/pause, send and send to clipboard (`visual-mode shortcut`) |
 | Keep a batch's video | Not at all, 1 hour, 24 hours (default) or 7 days, for `visual-mode frames` |
@@ -58,6 +58,8 @@ visual-mode frames <n> --at <0:12 | "words said"> | --from 0:10 --to 0:14  [--co
                                 a closer look: more frames around a moment of batch n, from its video (see
                                 A closer look)
 visual-mode retry <n>               process a failed batch again from the raw video it kept
+visual-mode show [n]                open the window with batch n (default: the latest): what was said, when, how
+                                    it was transcribed (also: click a batch in the widget's Log)
 visual-mode retranscribe <n> [mac|whisper|openai] [--send]   transcribe batch n again from its kept video
                                     (with sound): moments, frames and timeline anew; the first timeline
                                     stays as timeline-before.md; --send hands it to the agent again
@@ -65,7 +67,8 @@ visual-mode languages [en,de|auto]  show or set the spoken languages (default en
 visual-mode model [name]            show or pick the speech model (others are downloaded in the options window)
 visual-mode words [text|off]        names and terms to expect: whisper spells them right
 visual-mode speech [mac|whisper|openai]  who transcribes: the Mac's recognizer, whisper (default), OpenAI
-visual-mode openai-key [<key>|off]  save the OpenAI API key in the Keychain (asks for it when not given)
+visual-mode openai-key [<key>|off|test]  save the OpenAI API key in the Keychain (asks for it when not given);
+                                    test: try it with one second of silence
 visual-mode options                 open the options window
 visual-mode audio [<name>|default|none]  show or pick the microphone (part of a name is enough)
 visual-mode deliver [pr|main|branch <name or #PR>|none]  where the agent puts each batch: a new PR per batch from

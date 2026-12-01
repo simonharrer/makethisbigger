@@ -98,6 +98,8 @@ visual-mode model [name]      # show or pick the speech model (others are downlo
 visual-mode words [text | off]  # names and terms whisper should spell right (its prompt)
 visual-mode speech [mac | whisper | openai]  # who transcribes: the Mac's recognizer, whisper (default), or OpenAI (sends the sound there)
 visual-mode openai-key       # the user saves their OpenAI API key (asks for it; never ask for it in chat)
+visual-mode openai-key test  # whether the saved key works and the account can transcribe (e.g. no credits)
+visual-mode show [n]         # open the widget's window with batch n's transcript, for the user to look at
 visual-mode options           # open the options window
 visual-mode workdir [path]    # repo whose open PRs and branches the Deliver dialog suggests; launch/watch
                           #   remember the git repo they run in, so run them from the app's repo
@@ -258,7 +260,8 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 - Batches sent with `visual-mode send --clipboard` (or the copy shortcut) go to the user's clipboard for a chat;
   `watch` does not show them to you.
 - The widget shows the unsent recorded time (frozen while paused) and a folded log ("Log") of the last
-  4 batches (time, number, length, auto/manual, processing / → agent / skipped / failed).
+  4 batches (time, number, length, auto/manual, processing / → agent / skipped / failed); clicking one
+  opens a window with its transcript (`visual-mode show <n>` does the same).
   `visual-mode status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
 - The recorded screen is picked with the widget's display button (left of the gear), or with `visual-mode screens` /
   `visual-mode screen <n|name|none>` (default: the last pick, else the display the widget starts on).
