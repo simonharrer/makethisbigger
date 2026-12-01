@@ -1,7 +1,7 @@
 {
   "name": "visual-mode",
   "displayName": "/visual",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "Visual mode for Claude Code: talk and point at your screen, and Claude changes the code. Records screen, microphone and mouse cursor on macOS and hands Claude batches of what you said and where you pointed.",
   "author": {
     "name": "Simon Harrer",

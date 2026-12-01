@@ -99,8 +99,10 @@ visual-mode update [--force]        update to the latest version: git pull in th
 visual-mode quit                    unsent content is sent as a recovered batch on next start
 ```
 
-The widget is controlled through a local HTTP API on `127.0.0.1:47811` (no authentication, local
-processes only).
+The widget is controlled through a local HTTP API on `127.0.0.1:47811`, for its command line only: it answers
+only on this computer, and refuses requests from web pages (a browser marks them with `Origin` or
+`Sec-Fetch-Site`, and a page that reaches the port through DNS rebinding names another host), so that a page you
+visit cannot start a recording. Other programs of your user account can use it, like they can run the command.
 
 ## Keyboard shortcuts
 
@@ -199,7 +201,8 @@ frames at the right moment, so the red ring sits on the cursor.
 
 ## A closer look
 
-Each batch keeps its video for 24 hours, with sound (`VISUAL_MODE_VIDEO_HOURS`), and is deleted then. When
+Each batch keeps its video for 24 hours, with sound (`VISUAL_MODE_VIDEO_HOURS`), and is deleted then: the widget
+looks every 10 minutes and when it starts (while it is not running, at its next start). When
 the frames do not show enough (a hover state, an animation, a moment between two frames), the agent renders more:
 
 ```sh

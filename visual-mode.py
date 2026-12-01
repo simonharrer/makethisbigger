@@ -812,6 +812,7 @@ class Controller:
         self.batch_no = self._next_batch_no()
         self.jobs: queue.Queue = queue.Queue()
         self._recover()
+        self.next_expire = now() + EXPIRE_EVERY  # and at once:
         threading.Thread(target=expire_videos, daemon=True, name="expire-videos").start()
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
 
@@ -1191,6 +1192,9 @@ class Controller:
         if t >= self.next_watch:
             self.next_watch = t + 1.0
             self._watch()
+        if t >= self.next_expire:  # a video's time also runs out while no batch is made
+            self.next_expire = t + EXPIRE_EVERY
+            threading.Thread(target=expire_videos, daemon=True, name="expire-videos").start()
         if self.auto and self.recording and self.next_auto and t >= self.next_auto:
             self.next_auto = t + self.auto
             threading.Thread(target=self.send, kwargs={"manual": False}, daemon=True, name="auto-send").start()
@@ -2933,6 +2937,9 @@ def timeline_md(b: dict, refs=None, paste: bool = False) -> str:
     return "\n".join(out)
 
 
+EXPIRE_EVERY = 600  # seconds between looks for batch videos whose time is up (and before each batch)
+
+
 def expire_videos() -> None:
     """Delete the batch videos whose time is up (VISUAL_MODE_VIDEO_HOURS); frames and timelines stay."""
     for vj in BATCHES.glob("*/video.json"):
@@ -3234,7 +3241,23 @@ def api_handler(ctl, quit_soon):
             self.end_headers()
             self.wfile.write(body)
 
+        def refused(self) -> bool:
+            """Only the command line may use the API: a web page in a browser could otherwise start a recording
+            of the screen and microphone, send a batch or put words in the widget (a fetch to 127.0.0.1 needs no
+            permission). Browsers mark their requests (Origin, Sec-Fetch-Site); a page that reaches the port
+            through DNS rebinding names another Host. The command line sends none of these."""
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if self.headers.get("Origin") or self.headers.get("Sec-Fetch-Site") or host not in (
+                    "", "127.0.0.1", "localhost"):
+                log("api refused: from a browser", path=self.path, origin=self.headers.get("Origin") or "-",
+                    host=host or "-")
+                self.reply({"ok": False, "error": "the visual-mode API is only for its command line"}, 403)
+                return True
+            return False
+
         def do_GET(self):
+            if self.refused():
+                return
             path = urllib.parse.urlparse(self.path).path
             if path == "/status":
                 return self.reply(ctl.state())
@@ -3246,6 +3269,8 @@ def api_handler(ctl, quit_soon):
             self.reply({"ok": False, "error": "not found"}, 404)
 
         def do_POST(self):
+            if self.refused():
+                return
             u = urllib.parse.urlparse(self.path)
             q = urllib.parse.parse_qs(u.query)
             n = int(self.headers.get("Content-Length") or 0)

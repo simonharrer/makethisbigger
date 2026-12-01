@@ -183,7 +183,8 @@ batch processing, and uncaught errors with tracebacks. When a batch does not arr
 Everything runs locally; transcription uses a local whisper model, unless you pick OpenAI in the options (then
 the sound of each batch is sent to OpenAI). The video of each batch is kept for
 24 hours with its sound, so that your agent can take a closer look and you can listen again, and is deleted then
-(`VISUAL_MODE_VIDEO_HOURS=0` deletes it right away). Batch folders in `~/.visual-mode/batches` (frames and
+(or when the widget next starts, if it is not running; `VISUAL_MODE_VIDEO_HOURS=0` deletes it right away). The
+widget's local control port only takes commands from its command line, not from web pages. Batch folders in `~/.visual-mode/batches` (frames and
 transcripts) stay until you delete them, and they contain whatever was on screen. Whatever your agent reads
 from a batch is sent to its model provider like any other file it reads, and a batch pasted into a chat goes
 to that chat's provider.

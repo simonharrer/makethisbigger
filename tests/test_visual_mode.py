@@ -382,3 +382,66 @@ def test_quitting_leaves_the_batch_for_the_next_start(monkeypatch):
         vm.time.sleep(0.05)
     assert consumed == [] and emitted == []  # no error for the agent, and the chunks stay for the next start
     assert not list(vm.BATCHES.glob("0013-*"))  # its half-made folder is gone
+
+
+# -- the local API is for the command line only ---------------------------------------------------------------------
+
+@pytest.fixture
+def api_server():
+    class Ctl:
+        started = 0
+
+        def start(self):
+            self.started += 1
+            return {"ok": True}
+
+        def state(self):
+            return {"ok": True, "recording": False}
+
+    ctl = Ctl()
+    server = vm.ThreadingHTTPServer(("127.0.0.1", 0), vm.api_handler(ctl, lambda: None))
+    vm.threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield ctl, server.server_address[1]
+    server.shutdown()
+
+
+def ask(port, path, method="GET", headers=None):
+    req = vm.urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=b"" if method == "POST" else None,
+                                    method=method, headers=headers or {})
+    try:
+        with vm.urllib.request.urlopen(req, timeout=5) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def test_the_command_line_may_start_a_recording(api_server):
+    ctl, port = api_server
+    assert ask(port, "/start", "POST") == 200 and ctl.started == 1
+    assert ask(port, "/status") == 200
+
+
+@pytest.mark.parametrize("headers", [
+    {"Origin": "https://evil.example"},                   # fetch() from a web page
+    {"Origin": "null"},                                    # a sandboxed page or a file
+    {"Sec-Fetch-Site": "cross-site"},                      # a browser's request without Origin
+    {"Host": "evil.example:47811"},                        # DNS rebinding: the page's own name, our address
+])
+def test_a_web_page_may_not(api_server, headers):
+    ctl, port = api_server
+    assert ask(port, "/start", "POST", headers) == 403
+    assert ask(port, "/status", headers=headers) == 403
+    assert ctl.started == 0
+
+
+# -- batch videos ----------------------------------------------------------------------------------------------------
+
+def test_a_video_whose_time_is_up_is_deleted():
+    old, new = vm.BATCHES / "0020-20270101-100000", vm.BATCHES / "0021-20270101-110000"
+    for d, until in ((old, vm.now() - 60), (new, vm.now() + 3600)):
+        d.mkdir(parents=True)
+        (d / "video-0.mkv").write_bytes(b"video")
+        (d / "video.json").write_text(json.dumps({"until": until, "kept": True, "clips": [{"file": "video-0.mkv"}]}))
+    vm.expire_videos()
+    assert not (old / "video-0.mkv").exists() and json.loads((old / "video.json").read_text())["kept"] is False
+    assert (new / "video-0.mkv").exists()
