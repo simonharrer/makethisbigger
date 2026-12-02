@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "CHANGELOG.md"
       - "install.sh"
       - ".github/workflows/publish-site.yml"
   workflow_dispatch:

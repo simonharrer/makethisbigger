@@ -36,6 +36,8 @@ Commands:
                            how it was transcribed (also: click a batch in the widget's Log)
   visual-mode voice [on|off]   record the microphone through macOS voice processing, as calls do (automatic
                            gain, noise suppression, echo cancellation; the system's input only)
+  visual-mode call [on|off]    record the sound the Mac plays too (the other people in a call), transcribed as
+                           CALL lines next to what you said
   visual-mode video [n]        play the video of batch n (default: the latest), with sound, while it is kept
                            (VISUAL_MODE_VIDEO_HOURS, 24)
   visual-mode retry <n>        process a failed batch again from the raw video it kept
@@ -230,6 +232,7 @@ VOICE_SOURCE = Path(os.path.realpath(__file__)).parent / "vmvoice.swift"
 VOICE_BINARY = HOME / "bin" / "vmvoice"
 VOICE = {"ready": False, "failed": None}  # failed: why it cannot be used (then: the raw microphone)
 VOICE_RATE = 48000
+CALL = {"failed": None}  # why recording the call's sound failed (then: without it)
 MAX_CAPTURE_WIDTH = 3840
 
 
@@ -450,6 +453,24 @@ def voice_processing() -> bool:
     return bool(config_value("voice_processing", False))
 
 
+def call_recording() -> bool:
+    """Whether the sound the Mac plays (the others in a call) is recorded too (`visual-mode call on|off`)."""
+    return bool(config_value("call_audio", False)) and not WINDOWS
+
+
+def call_problem() -> str | None:
+    """Why the call's sound cannot be recorded now (None: it can, or it is off)."""
+    if not call_recording():
+        return None
+    if CALL["failed"]:
+        return f"recording the call failed ({CALL['failed'][:120]})"
+    if VOICE["failed"] and not VOICE_BINARY.exists():
+        return f"its helper could not be built ({VOICE['failed'][:120]})"
+    if not VOICE["ready"]:
+        return "its helper is being built"
+    return None
+
+
 def voice_problem_for(audio: str, system: str | None = None) -> str | None:
     """Why a recording from microphone audio cannot use voice processing now (None: it can, or it is off). macOS
     does it only for the system's input: another microphone is recorded as it is."""
@@ -596,6 +617,10 @@ class Recorder:
         self.helper: subprocess.Popen | None = None  # vmcapture, when capturing with ScreenCaptureKit
         self.voice: subprocess.Popen | None = None  # vmvoice, when the microphone goes through voice processing
         self.voice_note: str | None = None  # why voice processing is not used though it is on
+        self.call: subprocess.Popen | None = None  # vmvoice --call, recording the sound the Mac plays
+        self.call_on = False  # this recorder's chunks have a second sound track, the call
+        self.call_note: str | None = None  # why the call is not recorded though it is on
+        self._clock = 0.0  # with a sound helper: the wall-clock time of the recording's time 0 (see clock)
         self.capture = "avfoundation"
         self.started_at = now()
         self.stopped_at: float | None = None
@@ -609,6 +634,7 @@ class Recorder:
         """A recorder folder left by an earlier run (crash or quit), for recovery."""
         meta = json.loads((folder / "meta.json").read_text())
         r = cls(meta["screen"], meta["audio"], folder)
+        r.call_on = bool(meta.get("call"))
         r.started_at = (folder / "meta.json").stat().st_mtime  # written when the recorder started
         ch = r.chunks(partial=True)
         r.started_at = ch[0]["start"] if ch else folder.stat().st_mtime
@@ -647,27 +673,20 @@ class Recorder:
             return self.start_windows()
         if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] and self.screen.get("id") is not None:
             return self.start_sck()
-        voice = self.start_voice()
+        sound = self.sound_inputs(screen_input=True)
         cmd = [
             FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostats", "-y",
             # On some macOS versions AVFoundation hands out screen frames with pts 0 (and ignores
             # -framerate); without wall-clock timestamps the video time barely advances and no chunk is
             # ever finished. fps= then brings the frame rate down to FPS.
-            "-use_wallclock_as_timestamps", "1",
-            *(["-copyts", "-itsoffset", self.clock()] if voice else []),
+            "-use_wallclock_as_timestamps", "1", *sound["timed"],
             "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
             "-framerate", str(FPS),
-            "-i", f"Capture screen {self.screen['index']}:{'none' if voice else self.audio}",
-        ]
-        if voice:
-            cmd += voice[0] + ["-map", "0:v", "-map", "1:a"]
-        cmd += [
+            "-i", f"Capture screen {self.screen['index']}:{sound['screen_audio']}",
+            *sound["args"],
             "-vf", f"fps={FPS},scale='min(3840,iw)':-2",
             "-c:v", "h264_videotoolbox", "-b:v", "5M", "-g", str(FPS * CHUNK_SECONDS),
-        ]
-        if self.audio != "none":
-            cmd += ["-c:a", "aac", "-b:a", "96k", "-ac", "1"]
-        cmd += [
+            *sound["codec"],
             "-f", "segment", "-segment_time", str(CHUNK_SECONDS), "-segment_format", "matroska",
             "-reset_timestamps", "1", "-segment_list", str(self.dir / "chunks.csv"),
             "-segment_list_type", "csv", "-segment_list_flags", "+live",
@@ -678,63 +697,131 @@ class Recorder:
         self.started_at = self.grew_at = now()
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-            stderr=(self.dir / "ffmpeg.log").open("w"), pass_fds=(voice[1],) if voice else (),
+            stderr=(self.dir / "ffmpeg.log").open("w"), pass_fds=sound["fds"],
         )
-        if voice:
-            os.close(voice[1])
+        for fd in sound["fds"]:
+            os.close(fd)
         log("recorder start", rec=self.name, pid=self.proc.pid,
             screen=f"{self.screen['index']}:{self.screen.get('label', '')}", audio=self.audio,
-            voice_processing=bool(voice))
+            voice_processing=self.voice is not None, call=self.call_on)
+        self.save_meta()
 
-    def start_voice(self) -> tuple[list[str], int] | None:
-        """With voice processing on: start vmvoice and wait until it records (about 2 s, so the first words are
-        not lost). Returns ffmpeg's input arguments for its sound and the pipe ffmpeg reads it from; None: record
+    def sound_inputs(self, screen_input: bool) -> dict:
+        """ffmpeg's sound inputs, after the picture's (input 0): the microphone (raw, or through voice processing)
+        and, with "record the call" on, the sound the Mac plays. screen_input: the picture comes from
+        avfoundation, which can bring the raw microphone in the same input (as before vmvoice).
+        Returns {"args": inputs and -map, "fds": pipes to pass, "timed": the picture's clock options,
+        "screen_audio": the audio part of the avfoundation screen input, "codec": the sound's encoding}."""
+        voice = self.start_voice() if self.audio != "none" else None
+        call = self.start_call()
+        self.call_on = call is not None
+        mic = self.audio != "none"
+        codec = ["-c:a", "aac", "-b:a", "96k", "-ac", "1"] if (mic or call) else []
+        if not voice and not call:  # as before: the raw microphone, timed by the wall clock
+            if screen_input or not mic:
+                return {"args": [], "fds": [], "timed": [], "screen_audio": self.audio, "codec": codec}
+            return {"args": ["-use_wallclock_as_timestamps", "1", "-f", "avfoundation", "-i", f":{self.audio}",
+                             "-map", "0:v", "-map", "1:a"],
+                    "fds": [], "timed": [], "screen_audio": "none", "codec": codec}
+        # One clock for all: time 0 is when the first sound helper started; pipes are timed by counting samples
+        # from their start, the picture and a raw microphone by the wall clock (see clock)
+        self._clock = min(x[1] for x in (voice, call) if x)
+        args, fds, maps, n = [], [], ["-map", "0:v"], 1
+
+        def pipe(fd: int, start: float) -> list[str]:
+            # /dev/fd/N, not pipe:N: with an input called pipe:… ffmpeg stops listening for q, and could not be
+            # stopped
+            return ["-itsoffset", f"{start - self._clock:.6f}", "-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1",
+                    "-i", f"/dev/fd/{fd}"]
+
+        if voice:
+            args += pipe(*voice)
+            fds.append(voice[0])
+        elif mic:
+            args += ["-use_wallclock_as_timestamps", "1", "-itsoffset", self.clock(), "-f", "avfoundation",
+                     "-i", f":{self.audio}"]
+        if mic:
+            maps += ["-map", f"{n}:a", "-metadata:s:a:0", "title=microphone"]
+            n += 1
+        if call:
+            args += pipe(*call)
+            fds.append(call[0])
+            maps += ["-map", f"{n}:a", f"-metadata:s:a:{n - 1}", "title=call"]
+        return {"args": args + maps, "fds": fds, "timed": ["-copyts", "-itsoffset", self.clock()],
+                "screen_audio": "none", "codec": codec}
+
+    def start_helper(self, kind: str, args: list[str]) -> tuple[subprocess.Popen, int, float] | None:
+        """Start vmvoice (kind "vmvoice", the microphone; "vmcall", the Mac's sound) writing into a pipe, and wait
+        until it records (about 2 s, so that no word is lost). (process, the pipe's reading end, when its first
+        sample was recorded), or None when it failed (its log says why)."""
+        read, write = os.pipe()
+        proc = subprocess.Popen([str(VOICE_BINARY), *args, "--rate", str(VOICE_RATE)], stdin=subprocess.DEVNULL,
+                                stdout=write, stderr=(self.dir / f"{kind}.log").open("w"))
+        os.close(write)
+        deadline = now() + 6
+        first = None
+        while now() < deadline and proc.poll() is None and first is None:
+            time.sleep(0.05)
+            m = re.search(r"first sound at (\d+\.\d+)", self.helper_log(kind))
+            first = float(m.group(1)) if m else None
+        if proc.poll() is not None or first is None:
+            proc.kill()
+            proc.wait()
+            os.close(read)
+            return None
+        return proc, read, first
+
+    def start_voice(self) -> tuple[int, float] | None:
+        """With voice processing on: vmvoice records the microphone. (pipe, start) for sound_inputs; None: record
         the microphone as it is (voice processing off, not possible, or failed: voice_note says why)."""
         self.voice_note = voice_problem_for(self.audio)
         if not voice_processing() or self.audio == "none" or self.voice_note:
             if self.voice_note:
                 log("voice processing not used", rec=self.name, why=self.voice_note)
             return None
-        read, write = os.pipe()
-        err = self.dir / "vmvoice.log"
-        self.voice = subprocess.Popen([str(VOICE_BINARY), "--rate", str(VOICE_RATE)], stdin=subprocess.DEVNULL,
-                                      stdout=write, stderr=err.open("w"))
-        os.close(write)
-        deadline = now() + 6
-        first = None
-        while now() < deadline and self.voice.poll() is None and first is None:
-            time.sleep(0.05)
-            m = re.search(r"first sound at (\d+\.\d+)", self.voice_tail())
-            first = float(m.group(1)) if m else None
-        if self.voice.poll() is not None or first is None:
-            why = self.voice_tail() or f"vmvoice exited with {self.voice.returncode}"
-            self.voice.kill()
-            self.voice.wait()
-            self.voice = None
-            os.close(read)
+        started = self.start_helper("vmvoice", [])
+        if not started:
+            why = self.helper_log("vmvoice") or "vmvoice did not start"
             VOICE["failed"] = why
             self.voice_note = f"voice processing failed ({why[:120]})"
             log("vmvoice failed, recording the microphone as it is", rec=self.name, error=why)
             return None
-        # the recording's time 0 is the first sample: the sound is timed by counting samples from there, the
-        # picture by the wall clock (see clock)
-        self._clock = first
-        # /dev/fd/N, not pipe:N: with an input called pipe:… ffmpeg stops listening for q, and could not be stopped
-        args = ["-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1", "-i", f"/dev/fd/{read}"]
-        return args, read
+        self.voice, read, first = started
+        return read, first
+
+    def start_call(self) -> tuple[int, float] | None:
+        """With "record the call" on: vmvoice --call records the sound the Mac plays (the others in a call), as a
+        track of its own. (pipe, start) for sound_inputs, or None."""
+        self.call_note = call_problem()
+        if not call_recording() or self.call_note:
+            if self.call_note:
+                log("call not recorded", rec=self.name, why=self.call_note)
+            return None
+        started = self.start_helper("vmcall", ["--call", "--exclude-pid", str(os.getpid())])
+        if not started:
+            why = self.helper_log("vmcall") or "vmvoice --call did not start"
+            CALL["failed"] = why
+            self.call_note = f"recording the call failed ({why[:120]})"
+            log("recording the call failed", rec=self.name, error=why)
+            return None
+        self.call, read, first = started
+        return read, first
 
     def clock(self) -> str:
-        """With vmvoice, the recording's time 0 is when its first sample was recorded (the sound is timed by
-        counting samples from there), and the picture keeps its wall-clock times counted from then (-copyts,
-        -itsoffset). ffmpeg cannot tell when raw sound from a pipe starts: without this, it would start the sound
-        and the picture together, a second or more apart."""
+        """With a sound helper, the recording's time 0 is when the first helper started recording; a pipe's sound
+        is timed by counting samples from its own start, the picture (and a raw microphone) keep their wall-clock
+        times counted from time 0 (-copyts, -itsoffset). ffmpeg cannot tell when raw sound from a pipe starts:
+        without this, it would start the sound and the picture together, a second or more apart."""
         return f"{-self._clock:.6f}"
 
-    def voice_tail(self) -> str:
+    def helper_log(self, kind: str) -> str:
         try:
-            return " | ".join((self.dir / "vmvoice.log").read_text(errors="replace").strip().splitlines()[-2:])
+            return " | ".join((self.dir / f"{kind}.log").read_text(errors="replace").strip().splitlines()[-2:])
         except OSError:
             return ""
+
+    def voice_tail(self) -> str:
+        return self.helper_log("vmvoice")
 
     def start_sck(self) -> None:
         """ScreenCaptureKit: vmcapture writes raw frames into a FIFO that ffmpeg reads, without visual-mode's
@@ -744,23 +831,15 @@ class Recorder:
         fifo = self.dir / "screen.fifo"
         if not fifo.exists():
             os.mkfifo(fifo)
-        voice = self.start_voice() if self.audio != "none" else None
+        sound = self.sound_inputs(screen_input=False)
         cmd = [
             FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostats", "-y",
-            "-use_wallclock_as_timestamps", "1",
-            *(["-copyts", "-itsoffset", self.clock()] if voice else []),
+            "-use_wallclock_as_timestamps", "1", *sound["timed"],
             "-f", "rawvideo", "-pix_fmt", "nv12", "-s", f"{width}x{height}", "-framerate", str(FPS),
             "-i", str(fifo),
-        ]
-        if voice:
-            cmd += voice[0] + ["-map", "0:v", "-map", "1:a"]
-        elif self.audio != "none":
-            cmd += ["-use_wallclock_as_timestamps", "1", "-f", "avfoundation", "-i", f":{self.audio}",
-                    "-map", "0:v", "-map", "1:a"]
-        cmd += ["-vf", f"fps={FPS}", "-c:v", "h264_videotoolbox", "-b:v", "5M", "-g", str(FPS * CHUNK_SECONDS)]
-        if self.audio != "none":
-            cmd += ["-c:a", "aac", "-b:a", "96k", "-ac", "1"]
-        cmd += [
+            *sound["args"],
+            "-vf", f"fps={FPS}", "-c:v", "h264_videotoolbox", "-b:v", "5M", "-g", str(FPS * CHUNK_SECONDS),
+            *sound["codec"],
             "-f", "segment", "-segment_time", str(CHUNK_SECONDS), "-segment_format", "matroska",
             "-reset_timestamps", "1", "-segment_list", str(self.dir / "chunks.csv"),
             "-segment_list_type", "csv", "-segment_list_flags", "+live",
@@ -770,17 +849,25 @@ class Recorder:
         self.started_at = self.grew_at = now()
         # ffmpeg first: opening the FIFO for writing waits until a reader has it open.
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                     stderr=(self.dir / "ffmpeg.log").open("w"),
-                                     pass_fds=(voice[1],) if voice else ())
-        if voice:
-            os.close(voice[1])
+                                     stderr=(self.dir / "ffmpeg.log").open("w"), pass_fds=sound["fds"])
+        for fd in sound["fds"]:
+            os.close(fd)
         self.helper = subprocess.Popen(
             [str(SCK_BINARY), "--display", str(self.screen["id"]), "--width", str(width), "--height", str(height),
              "--fps", str(FPS), "--exclude-pid", str(os.getpid()), "--out", str(fifo)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(self.dir / "vmcapture.log").open("w"))
         log("recorder start", rec=self.name, pid=self.proc.pid, helper=self.helper.pid, capture="sck",
             size=f"{width}x{height}", screen=f"{self.screen['id']}:{self.screen.get('label', '')}", audio=self.audio,
-            voice_processing=bool(voice))
+            voice_processing=self.voice is not None, call=self.call_on)
+        self.save_meta()
+
+    def save_meta(self) -> None:
+        """meta.json with what this recorder records (for recovery after a crash)."""
+        try:
+            (self.dir / "meta.json").write_text(json.dumps({"screen": self.screen, "audio": self.audio,
+                                                            "call": self.call_on}))
+        except OSError:
+            pass
 
     def alive(self) -> bool:
         if (self.voice is not None and self.voice.poll() is not None and self.stopped_at is None
@@ -790,6 +877,12 @@ class Recorder:
             VOICE["failed"] = self.voice_tail() or f"vmvoice exited with {self.voice.returncode}"
             log("vmvoice ended, recording the microphone as it is from the next recorder", rec=self.name,
                 error=VOICE["failed"])
+            return False
+        if (self.call is not None and self.call.poll() is not None and self.stopped_at is None
+                and self.proc is not None and self.proc.poll() is None):
+            CALL["failed"] = self.helper_log("vmcall") or f"vmvoice --call exited with {self.call.returncode}"
+            log("recording the call ended, the next recorder goes on without it", rec=self.name,
+                error=CALL["failed"])
             return False
         if self.helper is not None and self.helper.poll() is not None:
             if self.helper.returncode != 0 and not SCK["failed"] and self.stopped_at is None:
@@ -915,11 +1008,12 @@ class Recorder:
         self.stop_voice()
 
     def stop_voice(self) -> None:
-        """End vmvoice: it stops recording, writes the sound it still holds into the pipe (a second or two that
-        ffmpeg has not read yet), and exits; ffmpeg then has the sound up to the end."""
-        v = self.voice
-        if v is not None and v.poll() is None:
+        """End the sound helpers: each stops recording, writes the sound it still holds into its pipe (a second or
+        two that ffmpeg has not read yet), and exits; ffmpeg then has the sound up to the end."""
+        helpers = [v for v in (self.voice, self.call) if v is not None and v.poll() is None]
+        for v in helpers:
             v.terminate()
+        for v in helpers:
             try:
                 v.wait(timeout=4)
             except subprocess.TimeoutExpired:
@@ -945,8 +1039,9 @@ class Clip:
     rendering read. Wall clock = actual_start + offset in the file."""
 
     def __init__(self, path: Path, screen: dict, audio: str, actual_start: float, duration: float,
-                 clip_from: float, clip_to: float, capture: str | None = None):
+                 clip_from: float, clip_to: float, capture: str | None = None, call: bool = False):
         self.path, self.screen, self.audio = path, screen, audio
+        self.call = call  # a second sound track (or the only one, without a microphone): the call's sound
         self.capture = capture  # sck, avfoundation or gdigrab: how the screen was captured
         self.lag = 0.0  # how many seconds the picture runs behind the wall clock (see video_lag)
         self.actual_start, self.duration = actual_start, duration
@@ -1061,8 +1156,11 @@ class Controller:
                 log("microphone not connected, using another", picked=picked, using=rec.audio)
             elif rec.voice_note:
                 self.status = f"Recording {self.screen['label']} · mic: {rec.audio}, without {rec.voice_note}"
-            elif rec.voice:
-                self.status = f"Recording {self.screen['label']} · mic: {rec.audio}, voice processing"
+            elif rec.call_note:
+                self.status = f"Recording {self.screen['label']} · mic: {rec.audio}, without the call: {rec.call_note}"
+            elif rec.voice or rec.call_on:
+                self.status = (f"Recording {self.screen['label']} · mic: {rec.audio}"
+                               + (", voice processing" if rec.voice else "") + (" · and the call" if rec.call_on else ""))
         return self.state()
 
     def stop(self) -> dict:
@@ -1189,6 +1287,24 @@ class Controller:
         with self.lock:
             self.status = (f"Voice processing on, but {problem}" if on and problem else
                            "Voice processing on: less noise, an even level" if on else "Voice processing off")
+        return self.state()
+
+    def set_call(self, on: bool) -> dict:
+        """Record the sound the Mac plays (the others in a call) too, or not. While recording, the recorder starts
+        anew with it at once."""
+        set_config("call_audio", bool(on))
+        if on:
+            CALL["failed"] = None  # tried again
+        log("action record the call", on=bool(on), recording=self.recording)
+        with self.lock:
+            switch = self.recording and self.rec and self.rec.call_on != bool(on)
+        if switch:
+            self._replace_recorder("call recording " + ("on" if on else "off"))
+        problem = call_problem()
+        with self.lock:
+            self.status = (f"Recording the call too, but {problem}" if on and problem else
+                           "Recording the call too: the sound the Mac plays, as CALL lines" if on else
+                           "Not recording the call")
         return self.state()
 
     def _replace_recorder(self, reason: str) -> None:
@@ -1430,7 +1546,7 @@ class Controller:
                 log("using unfinished chunk", rec=r.name, alive=r.alive())
             expect = [max(t0, r.started_at), min(t1, r.stopped_at or t1)]
             parts.append({"rec": r.name, "screen": r.screen, "audio": r.audio, "chunks": chunks,
-                          "expected": expect, "capture": r.capture})
+                          "expected": expect, "capture": r.capture, "call": r.call_on})
         return parts
 
     def _consume(self, t: float) -> None:
@@ -1562,6 +1678,8 @@ class Controller:
             "audio": default_audio_device(),
             "voice_processing": voice_processing(),
             "voice_processing_used": bool(self.recording and self.rec and self.rec.voice),
+            "call_recording": call_recording(),
+            "call_recorded": bool(self.recording and self.rec and self.rec.call_on),
             "cursor_ring": cursor_ring_shown(),
             "capture": (self.rec.capture if self.rec else "gdigrab" if WINDOWS else
                         ("sck" if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] else "avfoundation")),
@@ -1718,14 +1836,15 @@ def join_chunks(part: dict, t0: float, t1: float, work: Path, i: int) -> Clip | 
     lst.write_text("".join(f"file '{c['path']}'\n" for c in chunks))
     out = work / f"clip-{i}.mkv"
     subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
-                    "-i", str(lst), "-c", "copy", str(out)], check=True)
+                    "-i", str(lst), "-map", "0", "-c", "copy", str(out)], check=True)  # every sound track
     start = chunks[0]["start"]
     duration = probe_duration(out)
     log("chunks joined", rec=part["rec"], chunks=len(chunks), duration=duration)
     # the span recorded is what the chunks cover in wall-clock time; an unfinished chunk can have broken
     # packet times, so the file may be shorter (frames and audio offsets are clamped to it)
     return Clip(out, part["screen"], part["audio"], start, duration,
-                max(t0, start), min(t1, max(start + duration, chunks[-1]["end"])), part.get("capture"))
+                max(t0, start), min(t1, max(start + duration, chunks[-1]["end"])), part.get("capture"),
+                call=bool(part.get("call")))
 
 
 def gaps_of(part: dict, min_len: float = 2.5) -> list[tuple[float, float]]:
@@ -2112,6 +2231,25 @@ def whisper_words(segments: list[dict]) -> list[tuple[float, float, str]]:
             else:
                 words[-1][1], words[-1][2] = max(words[-1][1], t), words[-1][2] + text
     return [(f, t, w) for f, t, w in words if w]
+
+
+def drop_echoes(mine: list, call: list) -> list:
+    """The microphone's sentences without those that are the call coming out of the speakers: a sentence that
+    overlaps one of the call's in time and mostly has its words. (macOS removes the echo only of what its own
+    voice processing plays; a call app plays through its own.) mine, call: [(from, to, text)]."""
+    def words(t):
+        return re.findall(r"\w+", t.lower())
+
+    kept = []
+    for a, b, text in mine:
+        echo = any(min(b, y) - max(a, x) > -0.5
+                   and difflib.SequenceMatcher(None, words(text), words(t)).ratio() >= 0.5
+                   for x, y, t in call)
+        if echo:
+            log("echo of the call dropped", text=text[:80])
+        else:
+            kept.append((a, b, text))
+    return kept
 
 
 def collapse_loops(res: list) -> list:
@@ -2528,25 +2666,34 @@ def openai_transcribe(wav: Path, workdir: Path, i: int, gain: float = 0.0) -> tu
     return res, lang
 
 
-def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: str = "") -> tuple[list, str | None]:
+def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int | str, service: str = "",
+               call: bool = False) -> tuple[list, str | None]:
+    """The sentences of a clip's microphone, or with call, of its call track (the sound the Mac played: the other
+    people in a call): ([(from, to, text)] at wall-clock times, language). last_words and last_voice are the
+    microphone's only."""
     global _last_language, last_speech_service
     last_words.clear()
     _heard.clear()
     last_voice.clear()
-    if seg.audio == "none":
+    if not (seg.call if call else seg.audio != "none"):
         return [], None
+    track = (1 if seg.audio != "none" else 0) if call else 0
+    i = f"{i}-call" if call else i
     wav = workdir / f"audio-{i}.wav"
     subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{a:.3f}",
-                    "-t", f"{b - a:.3f}", "-i", str(seg.path), "-vn", "-ar", "16000", "-ac", "1",
+                    "-t", f"{b - a:.3f}", "-i", str(seg.path), "-map", f"0:a:{track}", "-ar", "16000", "-ac", "1",
                     str(wav)], check=True)
     vol = max_volume(wav)
-    log("transcribe", seg=seg.path.name, start=a, end=b, max_volume_db=vol)
+    log("transcribe", seg=seg.path.name, start=a, end=b, max_volume_db=vol, track="call" if call else "microphone")
     level = voice_level(wav)
-    last_voice.update(db=level, seconds=b - a, mic=seg.audio, gain=0.0)
+    if not call:
+        last_voice.update(db=level, seconds=b - a, mic=seg.audio, gain=0.0)
     if vol < -42:
         log("transcribe skipped: too quiet", seg=seg.path.name, voice_db=level)
         return [], None
-    gain = last_voice["gain"] = raise_voice(wav, level)
+    gain = raise_voice(wav, level)
+    if not call:
+        last_voice["gain"] = gain
     log("voice level", seg=seg.path.name, voice_db=level, raised_db=gain)
     words = transcription_words()
     base = seg.actual_start + a
@@ -2932,7 +3079,7 @@ def process_batch(job: dict, d: Path) -> dict:
         segs = []
         for c in video["clips"]:
             clip = Clip(d / c["file"], c["screen"], c.get("audio") or "kept", c["actual_start"], c["duration"], c["clip_from"],
-                        c["clip_to"], c.get("capture"))
+                        c["clip_to"], c.get("capture"), call=bool(c.get("call")))
             clip.lag = c.get("lag", 0.0)
             segs.append(clip)
         for old in frames.glob("*"):  # made anew below
@@ -2953,6 +3100,7 @@ def process_batch(job: dict, d: Path) -> dict:
 
     # 1. transcript (wall-clock timestamps), and each word heard with its time
     speech, lang, heard, voices = [], None, [], []
+    from_call: set = set()  # sentences of the call track (the sound the Mac played)
     for i, s in enumerate(segs):
         if s.duration < 0.3 or s.actual_start is None:
             continue
@@ -2960,12 +3108,19 @@ def process_batch(job: dict, d: Path) -> dict:
         b = min(s.duration, (s.clip_to or t1) - s.actual_start)
         if b - a < 0.3:
             continue
-        res, l = transcribe(s, a, b, work, i, job.get("service") or "")
-        speech += res
+        mine, l = transcribe(s, a, b, work, i, job.get("service") or "")
         heard += last_words
         voices += [dict(last_voice)] if last_voice else []
         lang = lang or l
+        if s.call:  # the other people in a call: their own sentences, marked CALL
+            res, l = transcribe(s, a, b, work, i, job.get("service") or "", call=True)
+            speech += res
+            from_call.update(res)
+            lang = lang or l
+            mine = drop_echoes(mine, res)  # the call from the speakers, heard by the microphone too
+        speech += mine
     speech.sort()
+    calls = [k for k, x in enumerate(speech) if x in from_call]  # which sentences others in a call said
     # how loud the voice was: the loudest part's (a quiet batch is told in the timeline and the widget)
     voice = max(voices, key=lambda v: v["db"]) if voices else None
     log("transcript", batch=no, sentences=len(speech), lang=lang,
@@ -3113,10 +3268,11 @@ def process_batch(job: dict, d: Path) -> dict:
                 shutil.move(str(c.path), str(dst))
             else:
                 subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(c.path),
-                                "-c", "copy", str(dst)], check=False)
+                                "-map", "0", "-c", "copy", str(dst)], check=False)
             if dst.exists() and dst.stat().st_size > 0:
                 clips.append(dict(file=dst.name, screen=c.screen, actual_start=c.actual_start, duration=c.duration,
-                                  clip_from=c.clip_from, clip_to=c.clip_to, capture=c.capture, lag=c.lag, audio=c.audio))
+                                  clip_from=c.clip_from, clip_to=c.clip_to, capture=c.capture, lag=c.lag, audio=c.audio,
+                                  call=c.call))
         if clips:
             video_until = None if KEEP_VIDEO else now() + hours * 3600
             (d / "video.json").write_text(json.dumps({"until": video_until, "kept": True, "clips": clips}))
@@ -3135,6 +3291,10 @@ def process_batch(job: dict, d: Path) -> dict:
         info.append(f"- Transcribed with {last_speech_service}"
                     + (f", again at {time.strftime('%H:%M on %b %d')} (the first timeline: timeline-before.md)"
                        if again else ""))
+    if any(s.call for s in segs):
+        info.append("- Call: the sound the Mac played was recorded too (the other people in a call, a video). "
+                    "Their sentences are `CALL` lines, the user's own `SAID` lines; both are feedback, and the "
+                    "frames show where the user pointed meanwhile")
     if voice and voice["db"] < VOICE_QUIET:
         mic = f" from {voice['mic']}" if voice["mic"] != "kept" else ""  # kept: a video from before 1.8
         info.append(f"- Sound: the voice was very quiet ({voice['db']:.0f} dB{mic}; a microphone close "
@@ -3149,7 +3309,8 @@ def process_batch(job: dict, d: Path) -> dict:
     deliver = job.get("deliver") or deliver_mode()
     batch = {"no": no, "t0": t0, "t1": t1, "info": info, "deliver": deliver, "video_until": video_until,
              "video_forever": (KEEP_VIDEO or bool(again)) and video_until is None and (d / "video.json").exists(),
-             "speech": speech, "moments": rendered, "transcribed_with": last_speech_service if speech else ""}
+             "speech": speech, "moments": rendered, "transcribed_with": last_speech_service if speech else "",
+             "calls": calls}
     timeline = d / "timeline.md"
     timeline.write_text(timeline_md(batch))
     (d / "batch.json").write_text(json.dumps(batch, ensure_ascii=False))
@@ -3234,12 +3395,13 @@ def timeline_md(b: dict, refs=None, paste: bool = False) -> str:
     for m in moments:
         if m["speech"] is not None:
             by_speech.setdefault(m["speech"], []).append(m)
+    calls = set(b.get("calls", []))  # sentences of the call's sound: others in a call
     entries = [(ts, "say", si) for si, (ts, _, _) in enumerate(speech)]
     entries += [(m["t"], "other", m) for m in moments if m["speech"] is None]
     labels = {"end": "END STATE (what the screen looks like now)", "click": "CLICK"}
     for t, kind, ref in sorted(entries, key=lambda e: e[0]):
         if kind == "say":
-            out.append(f"- [{rel(t)}] SAID: \"{speech[ref][2]}\"")
+            out.append(f"- [{rel(t)}] {'CALL' if ref in calls else 'SAID'}: \"{speech[ref][2]}\"")
             for m in by_speech.get(ref, []):
                 out += img_lines(m)
         else:
@@ -3620,6 +3782,8 @@ def api_handler(ctl, quit_soon):
                     return self.reply(ctl.select_mic(q.get("name", [""])[0]))
                 if u.path == "/voice":
                     return self.reply(ctl.set_voice(q.get("on", ["0"])[0] == "1"))
+                if u.path == "/call":
+                    return self.reply(ctl.set_call(q.get("on", ["0"])[0] == "1"))
                 if u.path == "/auto":
                     return self.reply(ctl.set_auto(int(q.get("seconds", ["0"])[0])))
                 if u.path == "/say":
@@ -4671,11 +4835,13 @@ def run_app() -> None:
 
         def onMic_(self, sender):
             i = int(sender.indexOfSelectedItem())
-            if i >= len(self.mic_items):  # below the microphones: voice processing, on or off
-                on = not voice_processing()
-                log("ui voice processing", on=on)
+            if i >= len(self.mic_items):  # below the microphones: voice processing or the call, on or off
+                call = i > len(self.mic_items) + 1
+                on = not (call_recording() if call else voice_processing())
+                log("ui call recording" if call else "ui voice processing", on=on)
                 self.mic_key = None  # the menu shows the microphone again, and the new state
-                threading.Thread(target=ctl.set_voice, args=(on,), daemon=True, name="ui:voice").start()
+                threading.Thread(target=ctl.set_call if call else ctl.set_voice, args=(on,), daemon=True,
+                                 name="ui:call" if call else "ui:voice").start()
                 return
             if 0 <= i < len(self.mic_items):
                 log("ui microphone", device=self.mic_items[i] or "system default")
@@ -4714,7 +4880,7 @@ def run_app() -> None:
         @objc.python_method
         def syncMic(self):
             names, picked, system = audio_devices(), str(config_value("audio") or ""), system_audio_device()
-            key = (tuple(names), picked, system, voice_processing())
+            key = (tuple(names), picked, system, voice_processing(), call_recording())
             if key == self.mic_key:
                 return
             self.mic_key = key
@@ -4731,6 +4897,11 @@ def run_app() -> None:
                 voice.setState_(1 if voice_processing() else 0)
                 voice.setToolTip_("Record the microphone as calls do: automatic gain, less noise, no echo of what "
                                   "your speakers play. Works with the system's input only")
+                self.micpick.addItemWithTitle_("Record the call too (the Mac's sound)")
+                call = self.micpick.lastItem()
+                call.setState_(1 if call_recording() else 0)
+                call.setToolTip_("Also record what the Mac plays, such as the other people in a Zoom, Teams or Meet "
+                                 "call: their sentences become CALL lines. Tell them they are recorded")
             self.micpick.selectItemAtIndex_(self.mic_items.index(picked) if picked in self.mic_items else 0)
 
         def onRing_(self, sender):
@@ -6192,8 +6363,14 @@ def play_batch_video(no: int | None = None) -> list[Path]:
         mp4 = v.with_suffix(".mp4")
         if not mp4.exists() or mp4.stat().st_mtime < v.stat().st_mtime:
             tmp = mp4.with_name(mp4.stem + ".part.mp4")
-            r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(v), "-map", "0",
-                                "-c", "copy", "-tag:v", "avc1", "-movflags", "+faststart", str(tmp)],
+            tracks = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a", "-show_entries",
+                                     "stream=index", "-of", "csv=p=0", str(v)], capture_output=True, text=True)
+            # with the call recorded, two sound tracks: one, mixed, so that the player plays both
+            sound = (["-filter_complex", "[0:a:0][0:a:1]amix=inputs=2:normalize=0[a]", "-map", "0:v", "-map", "[a]",
+                      "-c:v", "copy", "-c:a", "aac", "-b:a", "128k"]
+                     if len(tracks.stdout.split()) > 1 else ["-map", "0", "-c", "copy"])
+            r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(v), *sound,
+                                "-tag:v", "avc1", "-movflags", "+faststart", str(tmp)],
                                capture_output=True, text=True)
             if r.returncode == 0:
                 tmp.replace(mp4)
@@ -6247,11 +6424,14 @@ def batch_summary(no: int, state: str = "") -> dict:
     out["head"].append(f"{len(b.get('moments', []))} moments · {d.name}")
     sentences: list[list] = []  # whisper cuts its lines at 90 characters: shown as whole sentences again
     of_segment = {}  # speech line -> its sentence
+    calls, speaker = set(b.get("calls", [])), None  # the lines others in a call said: marked "Call:"
     for k, (a, _, text) in enumerate(b.get("speech", [])):
-        if sentences and not re.search(r"[.!?…]['\")]?$", sentences[-1][1].strip()):
+        if (sentences and (k in calls) == speaker
+                and not re.search(r"[.!?…]['\")]?$", sentences[-1][1].strip())):
             sentences[-1][1] += " " + text.strip()
         else:
-            sentences.append([a, text.strip()])
+            sentences.append([a, ("Call: " if k in calls else "") + text.strip()])
+        speaker = k in calls
         of_segment[k] = len(sentences) - 1
     out["speech"] = [(fmt_dur(a - t0), text) for a, text in sentences]
     # what the window shows with its screenshots: each sentence with the moments said during it, and the moments
@@ -6624,6 +6804,20 @@ def main(argv: list[str]) -> None:
             if on and using not in ("none", system_audio_device()):
                 print(f"\n{using} is not the system's input: it is recorded as it is. Voice processing needs the "
                       "system's input (System Settings → Sound → Input, or visual-mode audio default)")
+            return
+        elif cmd == "call":
+            arg = argv[2] if len(argv) > 2 else ""
+            if arg not in ("", "on", "off"):
+                sys.exit("usage: visual-mode call [on | off]")
+            if arg:
+                try:  # the widget switches a running recording at once
+                    api("POST", f"/call?on={int(arg == 'on')}", timeout=20)
+                except Exception:  # noqa: BLE001 - not running: the next recording uses it
+                    set_config("call_audio", arg == "on")
+            on = call_recording()
+            print(f"recording the call: {'on' if on else 'off'}" + (
+                " (the sound the Mac plays, such as the other people in a call, is recorded and transcribed as CALL "
+                "lines; tell them they are recorded)" if on else ""))
             return
         elif cmd == "ring":
             arg = argv[2] if len(argv) > 2 else ""

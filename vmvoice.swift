@@ -3,6 +3,11 @@
 // visual-mode on first use (xcrun swiftc), like vmcapture. visual-mode uses it when "Voice processing" is on.
 //
 //   vmvoice [--device <name>] [--rate 48000]
+//   vmvoice --call [--exclude-pid <pid>] [--rate 48000]
+//
+// --call: the sound the Mac plays instead (the other people in a Zoom, Teams or Meet call, a video), through
+// ScreenCaptureKit (the Screen Recording permission), without the process exclude-pid (visual-mode). Silence is
+// written where nothing plays, so the sound keeps time with the clock; "first sound at" is when it started.
 //
 // It records the system's input: macOS does voice processing for that one (it can be pointed at another input, but
 // then it delivered only a fraction of the sound in tests). device: the input expected; it fails when the system's
@@ -14,6 +19,7 @@
 import AVFoundation
 import CoreAudio
 import Foundation
+import ScreenCaptureKit
 
 setvbuf(stderr, nil, _IONBF, 0)
 signal(SIGPIPE, SIG_IGN)
@@ -104,6 +110,130 @@ final class Writer {
     exit(0)
   }
 }
+
+/// The sound the Mac plays, timed by the clock: each piece goes where its time says (silence fills gaps, overlaps are
+/// dropped), and silence is written while nothing plays.
+final class CallSound: NSObject, SCStreamOutput, SCStreamDelegate {
+  let queue = DispatchQueue(label: "vmvoice.call")
+  let writer: Writer
+  var start = 0.0  // seconds since 1970 of sample 0
+  var written = 0  // samples written
+  var timer: DispatchSourceTimer?
+
+  init(writer: Writer) { self.writer = writer }
+
+  /// seconds since 1970 of a time on the host clock
+  func wallTime(_ t: CMTime) -> Double {
+    Date().timeIntervalSince1970 - (CMClockGetTime(CMClockGetHostTimeClock()).seconds - t.seconds)
+  }
+
+  func silence(until sample: Int) {
+    var n = sample - written
+    while n > 0 {
+      let k = min(n, Int(rate))
+      writer.write(Data(count: k * 2))
+      written += k
+      n -= k
+    }
+  }
+
+  func begin() {
+    start = Date().timeIntervalSince1970
+    say(String(format: "first sound at %.6f", start))
+    let t = DispatchSource.makeTimerSource(queue: queue)
+    t.schedule(deadline: .now() + 0.1, repeating: 0.1)
+    t.setEventHandler { [self] in  // nothing playing: silence, half a second behind (sound may still arrive)
+      silence(until: Int((Date().timeIntervalSince1970 - 0.5 - start) * rate))
+    }
+    t.resume()
+    timer = t
+  }
+
+  func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+    guard type == .audio, buffer.isValid, start > 0 else { return }
+    var samples: [Int16] = []
+    do {
+      try buffer.withAudioBufferList { list, _ in
+        guard let first = list.first, let data = first.mData else { return }
+        let floats = data.assumingMemoryBound(to: Float.self)
+        let count = Int(first.mDataByteSize) / MemoryLayout<Float>.size / max(1, Int(first.mNumberChannels))
+        let step = max(1, Int(first.mNumberChannels))  // interleaved: the first channel
+        samples = (0..<count).map { Int16(max(-1, min(1, floats[$0 * step])) * 32767) }
+      }
+    } catch { return }
+    var at = Int((wallTime(buffer.presentationTimeStamp) - start) * rate)
+    if at > written { silence(until: at) }
+    if at < written {  // already written (as silence, or overlapping): only the rest
+      let skip = written - at
+      if skip >= samples.count { return }
+      samples.removeFirst(skip)
+      at = written
+    }
+    samples.withUnsafeBytes { writer.write(Data($0)) }
+    written += samples.count
+  }
+
+  func stream(_ stream: SCStream, didStopWithError error: Error) {
+    fail("the call's sound stopped: \(error.localizedDescription)")
+  }
+}
+
+func recordCall() -> Never {
+  let excludePid = Int32(argument("--exclude-pid") ?? "-1") ?? -1
+  let ready = DispatchSemaphore(value: 0)
+  var shareable: SCShareableContent?
+  var problem: Error?
+  SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
+    shareable = content
+    problem = error
+    ready.signal()
+  }
+  ready.wait()
+  guard let content = shareable, let display = content.displays.first else {
+    fail("no screen content (Screen Recording permission?): \(problem?.localizedDescription ?? "unknown")")
+  }
+  let filter = SCContentFilter(display: display,
+                               excludingApplications: content.applications.filter { $0.processID == excludePid },
+                               exceptingWindows: [])
+  let configuration = SCStreamConfiguration()
+  configuration.capturesAudio = true
+  configuration.excludesCurrentProcessAudio = true
+  configuration.sampleRate = Int(rate)
+  configuration.channelCount = 1
+  configuration.width = 2  // the picture is not used
+  configuration.height = 2
+  configuration.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+  let sound = CallSound(writer: Writer(bytesPerSecond: Int(rate) * 2))
+  let stream = SCStream(filter: filter, configuration: configuration, delegate: sound)
+  do {
+    try stream.addStreamOutput(sound, type: .audio, sampleHandlerQueue: sound.queue)
+  } catch {
+    fail("cannot capture the sound: \(error.localizedDescription)")
+  }
+  let started = DispatchSemaphore(value: 0)
+  var startError: Error?
+  stream.startCapture { error in
+    startError = error
+    started.signal()
+  }
+  started.wait()
+  if let startError { fail("cannot capture the sound: \(startError.localizedDescription)") }
+  sound.queue.sync { sound.begin() }
+  signal(SIGTERM, SIG_IGN)
+  let stopping = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+  stopping.setEventHandler {
+    sound.queue.sync {
+      sound.timer?.cancel()
+      sound.silence(until: Int((Date().timeIntervalSince1970 - sound.start) * rate))  // up to now
+    }
+    stream.stopCapture { _ in sound.writer.finish() }
+  }
+  stopping.resume()
+  say("ready: the sound the Mac plays")
+  dispatchMain()
+}
+
+if CommandLine.arguments.contains("--call") { recordCall() }
 
 guard let systemInput = defaultInput(), let systemName = deviceName(systemInput) else { fail("no input device") }
 if let wanted, !wanted.isEmpty, wanted != systemName {

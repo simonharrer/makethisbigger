@@ -621,3 +621,42 @@ def test_voice_processing_only_for_the_systems_input(monkeypatch):
             "voice processing failed")
     finally:
         vm.set_config("voice_processing", False)
+
+
+# -- recording the call ----------------------------------------------------------------------------------------------
+
+def test_the_call_heard_by_the_microphone_is_dropped():
+    call = [(2.0, 5.0, "Please make the orders table wider and sort it by date.")]
+    mine = [(2.1, 5.2, "Please make the order wider and sorted by data."),  # the speakers, heard by the microphone
+            (2.5, 4.0, "Yes, and the header in bold."),  # said at the same time: kept
+            (30.0, 33.0, "Please make the orders table wider.")]  # said again later, by the user: kept
+    assert vm.drop_echoes(mine, call) == mine[1:]
+
+
+def test_call_lines_are_marked_in_the_timeline_and_the_window(tmp_path, monkeypatch):
+    t0 = 1_800_000_000.0
+    b = {"no": 7, "t0": t0, "t1": t0 + 20, "info": [], "deliver": {"mode": "none"}, "moments": [],
+         "speech": [[t0 + 1, t0 + 3, "Make this wider."], [t0 + 4, t0 + 6, "And sort it by date,"],
+                    [t0 + 6, t0 + 8, "please."], [t0 + 9, t0 + 10, "Will do."]],
+         "calls": [1, 2]}
+    md = vm.timeline_md(b)
+    assert '- [0:01] SAID: "Make this wider."' in md
+    assert '- [0:04] CALL: "And sort it by date,"' in md and '- [0:06] CALL: "please."' in md
+    assert '- [0:09] SAID: "Will do."' in md
+    d = vm.BATCHES / "0007-20270101-150000"
+    d.mkdir(parents=True)
+    (d / "batch.json").write_text(json.dumps(b))
+    assert vm.batch_summary(7)["speech"] == [("0:01", "Make this wider."), ("0:04", "Call: And sort it by date, please."),
+                                             ("0:09", "Will do.")]
+
+
+# -- the changelog ---------------------------------------------------------------------------------------------------
+
+def test_the_version_has_a_changelog_entry_and_the_page_builds(tmp_path):
+    root = Path(__file__).parent.parent
+    version = json.loads((root / "plugins/visual-mode/.claude-plugin/plugin.json").read_text())["version"]
+    assert f"\n## {version} (" in (root / "CHANGELOG.md").read_text(), f"CHANGELOG.md has no entry for {version}"
+    subprocess.run([sys.executable, str(root / "site/build-changelog.py"), str(tmp_path)], check=True,
+                   capture_output=True)
+    page = (tmp_path / "changelog/index.html").read_text()
+    assert f'id="v{version.replace(".", "-")}"' in page and "<code>visual-mode call on</code>" in page

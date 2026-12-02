@@ -11,6 +11,10 @@ the options window (microphone, auto-send, transcription, shortcuts, video) and 
 Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
 - `SAID: "..."` lines (transcript from whisper on the Mac, or the Mac's own recognizer or OpenAI if the user picked one; any language,
   wall-clock aligned)
+- `CALL: "..."` lines, when the user records the call too (a `Call:` line at the top says so): what the Mac
+  played, mostly the other people in a Zoom, Teams or Meet call. Their requests are feedback as much as the
+  user's own; the frames still show where the user pointed meanwhile. When a CALL request and the user's SAID
+  disagree, the user's word counts, or ask
 - for each sentence: where the cursor rested or clicked while it was said, as a `zoom` crop and a `full` frame,
   both with a red ring around the cursor tip; `said "here"` on a moment means the user said a pointing word
   ("here", "look", "hier", or "this" while the screen changed) right then: that moment is what the word means
@@ -162,7 +166,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 2. Tell the user they can press Record, talk while pointing, and press Implement (or turn on Auto).
 3. On each batch event:
    - `visual-mode say "Batch n: reading"`
-   - Read `timeline.md`. Read the `zoom` image of every SAID moment (that is what the user pointed at) and
+   - Read `timeline.md`. Read the `zoom` image of every SAID and CALL moment (that is what the user pointed at) and
      the `full` images when you need the context of the page. Read the END STATE frame to know the current state.
      Read the `after` frames and the SCREEN CHANGED / SHOWN BRIEFLY entries when the user talks about what
      happens (a click, a dialog, an error, an animation).

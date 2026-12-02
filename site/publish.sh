@@ -14,7 +14,8 @@ else
 fi
 git -C "$tmp" rm -rq --ignore-unmatch .          # the branch holds exactly what this folder holds
 cp -R "$here"/. "$tmp"/
-rm -f "$tmp/publish.sh"
+rm -f "$tmp/publish.sh" "$tmp/build-changelog.py"
+python3 "$here/build-changelog.py" "$tmp"   # changelog/index.html from CHANGELOG.md
 cp "$repo/install.sh" "$tmp/install.sh"   # served as https://visual-mode.com/install.sh
 find "$tmp" -name .DS_Store -delete
 git -C "$tmp" add -A

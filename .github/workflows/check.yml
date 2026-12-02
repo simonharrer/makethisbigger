@@ -56,3 +56,11 @@ jobs:
             exit 1
           fi
           echo "Version $old -> $new"
+      - name: The version has a changelog entry
+        run: |
+          version=$(jq -r .version plugins/visual-mode/.claude-plugin/plugin.json)
+          if ! grep -q "^## $version " CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::no entry for $version: add \"## $version (date)\" (see CLAUDE.md)"
+            exit 1
+          fi
+          python3 site/build-changelog.py "$RUNNER_TEMP"

@@ -23,9 +23,22 @@ does not reach people who already have the plugin.
   GitHub Actions (`.github/workflows/check.yml`) does it too, and fails when `plugins/visual-mode/` changed but its
   version did not go up.
 
+## Changelog: an entry with every version
+
+Every version increment adds an entry at the top of `CHANGELOG.md`, in the same commit:
+`## <version> (<YYYY-MM-DD>)` and one to three `- ` lines.
+
+- Short, and about what the user gains when working with the tool: what they can do now, what works better,
+  which command or option to use. No internals (helpers, files, refactors, tests) unless they change what the
+  user sees.
+- The website shows it at https://visual-mode.com/changelog/: `site/publish.sh` builds the page from
+  `CHANGELOG.md` with `site/build-changelog.py` when the site is published (a change to `CHANGELOG.md` publishes
+  it), so edit only `CHANGELOG.md`.
+- GitHub Actions and the tests fail when the version in `plugin.json` has no entry.
+
 ## Tests
 
-`uv run --with pytest pytest tests` runs `tests/test_visual_mode.py`: the parts of `visual-mode.py` that need no
+`uv run --with pytest pytest tests` runs `tests/test_visual_mode.py`: the changelog entry for the version, and the parts of `visual-mode.py` that need no
 screen, microphone or widget (transcript cleanup, sentence times, the timeline, the batch window's content,
 shortcuts, OpenAI's refusals). They use a temporary data folder, never `~/.visual-mode`. Add a test with a fix
 there.
