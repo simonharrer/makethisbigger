@@ -15,7 +15,7 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | Display button | Left of the gear: its menu picks the recorded display, or "No screen" to disable recording (the button turns orange then); remembered across restarts |
 | Gear button | Opens the options window (below) |
 | Log | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent. Click a batch to see it in a window: which model transcribed it, when it was recorded, and what was said, sentence by sentence; **Screenshots** adds the frames to each sentence (where you pointed or clicked, what the screen did; a picture's line opens the whole screen); with Show in Finder, Open timeline and Transcribe again (`visual-mode show <n>`) |
-| Banner | Appears while Screen Recording or Microphone permission is missing, the capture falls back, OpenAI is picked but refused (no credits left, or the key is not valid), or the agent skill is missing or outdated, or a newer visual-mode is out; its button opens Settings or the options, updates the skill, or updates visual-mode (`visual-mode update`) |
+| Banner | Appears while Screen Recording or Microphone permission is missing, the microphone picked is not connected (it says what records instead; **Choose…** offers the inputs connected now), the capture falls back, OpenAI is picked but refused (no credits left, or the key is not valid), or the agent skill is missing or outdated, or a newer visual-mode is out; its button opens Settings or the options, offers the microphones, updates the skill, or updates visual-mode (`visual-mode update`) |
 | Status, right of "Log" | What the tool is doing (sending, processing) and errors; shown folded too |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
 | Name and links | `/visual` at the top, which is what you type in your agent to start the tool; at the bottom the version (`v1.0.1`, `+` = uncommitted changes; the tooltip has the build time and commit, a click opens that commit on GitHub) and visual-mode.com |
@@ -29,7 +29,7 @@ applies at once and is remembered in `~/.visual-mode/config.json`.
 
 | Option | What it does |
 |---|---|
-| Microphone | The system's input, one you pick, or none. A close microphone transcribes much better than a display's built-in one; a change applies from the next Record or Resume (`visual-mode audio`) |
+| Microphone | The system's input, one you pick, or none. A close microphone transcribes much better than a display's built-in one. A change applies at once, also while recording. When the one picked is not connected, the system's input records instead and the banner says so (`visual-mode audio`) |
 | Send automatically | Off, every 30 s, 1, 2 or 5 min; batches without speech are skipped (`visual-mode auto`) |
 | Ring around the mouse cursor | A ring follows the mouse cursor on screen, grey while not recording, red while recording and orange while paused with something not sent yet, so that people watching your screen see where you point (`visual-mode ring`) |
 | Note on the recorded screen | The "Ready …" / "● REC …" note; the coloured frame stays (`visual-mode note`) |
@@ -70,7 +70,8 @@ visual-mode speech [mac|whisper|openai]  who transcribes: the Mac's recognizer, 
 visual-mode openai-key [<key>|off|test]  save the OpenAI API key in the Keychain (asks for it when not given);
                                     test: try it with one second of silence
 visual-mode options                 open the options window
-visual-mode audio [<name>|default|none]  show or pick the microphone (part of a name is enough)
+visual-mode audio [<name>|default|none]  show or pick the microphone (part of a name is enough); says when the
+                                    one picked is not connected
 visual-mode deliver [pr|main|branch <name or #PR>|none]  where the agent puts each batch: a new PR per batch from
                                 main (default), commits on main, one branch / pull request, or none (no
                                 branch instructions in the batch); also in the widget
@@ -288,6 +289,9 @@ Settings page. Needs Xcode or the Command Line Tools.
 
 The recorder is built so that a batch cannot get lost:
 
+- **Batch numbers only go up.** On this machine a number is never handed out twice: not after a batch
+  was skipped (its folder is deleted), batch folders were deleted, or visual-mode restarted.
+  `~/.visual-mode/batch-counter` holds the last one; a batch folder or event with a higher number also counts.
 - **One recorder per recording session.** It runs from Rec until Pause (or a screen switch) and writes
   2-second chunks to `~/.visual-mode/raw`. **Implement (send) only cuts by time**: it never stops or starts the
   recorder, so a recorder that hangs on stop or fails to start cannot take a batch with it. Only one

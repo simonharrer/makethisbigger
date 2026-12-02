@@ -445,3 +445,90 @@ def test_a_video_whose_time_is_up_is_deleted():
     vm.expire_videos()
     assert not (old / "video-0.mkv").exists() and json.loads((old / "video.json").read_text())["kept"] is False
     assert (new / "video-0.mkv").exists()
+
+
+# -- the microphone -------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def mics(monkeypatch):
+    """Connected inputs and the system's input, as the test sets them; the pick is reset afterwards."""
+    state = {"names": ["MacBook Pro Microphone"], "system": "MacBook Pro Microphone"}
+    monkeypatch.setattr(vm, "audio_devices", lambda: list(state["names"]))
+    monkeypatch.setattr(vm, "system_audio_device", lambda: state["system"])
+    yield state
+    vm.set_config("audio", "")
+
+
+def test_a_connected_microphone_is_fine(mics):
+    vm.set_config("audio", "MacBook Pro Microphone")
+    assert vm.mic_problem() is None
+    vm.set_config("audio", "none")  # no sound, on purpose
+    assert vm.mic_problem() is None
+
+
+def test_a_microphone_that_is_not_connected_is_named_with_what_records_instead(mics):
+    vm.set_config("audio", "USB Advanced Audio Device")
+    assert vm.mic_problem() == ("Microphone “USB Advanced Audio Device” is not connected: recording uses "
+                                "MacBook Pro Microphone")
+    assert vm.default_audio_device() == "MacBook Pro Microphone"
+    mics["names"], mics["system"] = [], "none"
+    assert vm.mic_problem().endswith("is not connected: nothing you say is recorded")
+
+
+def test_no_microphone_at_all(mics):
+    mics["names"], mics["system"] = [], "none"
+    assert vm.mic_problem() == "No microphone is connected: nothing you say is recorded"
+
+
+class Recording(Widget):
+    def __init__(self, audio):
+        self.lock, self.recording, self.screen = vm.threading.Lock(), True, {"label": "Studio Display"}
+        self.rec = type("Rec", (), {"audio": audio})()
+        self.replaced = []
+        self.status = ""
+
+    def _replace_recorder(self, reason):
+        self.replaced.append(reason)
+
+    def state(self):
+        return {"ok": True, "status": self.status}
+
+
+def test_picking_another_microphone_while_recording_switches_at_once(mics):
+    mics["names"] = ["MacBook Pro Microphone", "AirPods"]
+    widget = Recording("MacBook Pro Microphone")
+    state = vm.Controller.select_mic(widget, "AirPods")
+    assert widget.replaced == ["microphone switch"]
+    assert state["status"] == "Recording Studio Display · mic: AirPods"
+    assert vm.config_value("audio") == "AirPods"
+
+
+def test_picking_the_microphone_in_use_does_not_restart_the_recorder(mics):
+    widget = Recording("MacBook Pro Microphone")
+    vm.Controller.select_mic(widget, "")  # the system's input, which is the one in use
+    assert widget.replaced == []
+
+
+# -- batch numbers ---------------------------------------------------------------------------------------------------
+
+def test_batch_numbers_never_repeat():
+    first = vm.take_batch_number()
+    d = vm.BATCHES / f"{first:04d}-20270101-120000"
+    d.mkdir(parents=True)
+    vm.shutil.rmtree(d)  # skipped: its folder is gone
+    assert vm.take_batch_number() == first + 1
+    assert vm.last_batch_number() == first + 1
+
+
+def test_a_batch_folder_beyond_the_counter_counts():
+    last = vm.last_batch_number()
+    (vm.BATCHES / f"{last + 5:04d}-20270101-130000").mkdir(parents=True)
+    assert vm.take_batch_number() == last + 6
+
+
+def test_without_the_counter_the_batch_events_count():
+    last = vm.take_batch_number()
+    with vm.READY.open("a") as f:  # a batch that was skipped long ago: only its event is left
+        f.write(json.dumps({"batch": last + 40, "skipped": "no speech", "t": 0}) + "\n")
+    vm.BATCH_COUNTER.unlink()
+    assert vm.take_batch_number() == last + 41

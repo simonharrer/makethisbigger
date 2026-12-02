@@ -278,8 +278,10 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
 - `visual-mode status` shows `capture`: `sck` leaves visual-mode's widget, frame and badges out of the video;
   `avfoundation` (fallback, see `capture_problem`) records them, so ignore them in the frames then.
 - The widget shows a banner (and `visual-mode status` lists `permission_problems`) when Screen
-  Recording or Microphone permission is missing for the app visual-mode runs in, when the capture falls back,
-  or when this skill is missing or outdated (`skill` in the status; the banner's button installs it).
+  Recording or Microphone permission is missing for the app visual-mode runs in, when the microphone the user
+  picked is not connected (another input, or none, records instead: offer the connected ones from
+  `visual-mode audio` and pick the one the user names with `visual-mode audio <name>`; the banner's Choose…
+  button does the same), when the capture falls back, or when this skill is missing or outdated (`skill` in the status; the banner's button installs it).
 - `visual-mode status` shows `ui_tick_age`: seconds since the widget last refreshed. Above a few
   seconds the widget is frozen (clicks still reach the app but nothing updates); `watch` then prints
   `VISUAL-MODE ERROR widget not refreshing`. Check the log for `ui refresh failed`.

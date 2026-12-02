@@ -363,6 +363,23 @@ def default_audio_device() -> str:
     return system_audio_device()
 
 
+def mic_problem(names: list[str] | None = None) -> str | None:
+    """For the banner, `visual-mode audio` and the status: the microphone picked is not connected (a recording
+    then uses another input, or none), or there is no audio input at all. None when the sound is recorded as
+    picked. names: the inputs connected now (default: asked)."""
+    picked = str(config_value("audio") or "")
+    if picked == "none":
+        return None  # no microphone, on purpose
+    names = audio_devices() if names is None else names
+    if picked and picked not in names:
+        instead = AUDIO if AUDIO in names else system_audio_device()
+        return (f"Microphone \u201c{picked}\u201d is not connected: " +
+                (f"recording uses {instead}" if instead != "none" else "nothing you say is recorded"))
+    if not names or default_audio_device() == "none":
+        return "No microphone is connected: nothing you say is recorded"
+    return None
+
+
 def media_length(path: Path) -> float:
     """Length of a possibly unfinished (killed) Matroska file: its last packet time over all streams."""
     r = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(path)],
@@ -454,6 +471,13 @@ def permission_problems() -> list[dict]:
                 problems.append({"kind": "microphone", "text": "Allow the Microphone for the app visual-mode runs in"})
         except Exception as e:  # noqa: BLE001
             log("permission check failed", what="microphone", error=repr(e))
+    try:
+        mic = mic_problem()
+    except Exception as e:  # noqa: BLE001
+        mic = None
+        log("microphone check failed", error=repr(e))
+    if mic and not any(p["kind"] == "microphone" for p in problems):
+        problems.append({"kind": "mic", "text": mic})
     try:
         blocked = picked_speech() == "openai" and openai_key() and openai_blocked()
     except Exception as e:  # noqa: BLE001
@@ -809,17 +833,12 @@ class Controller:
         self.quitting = False  # set by shutdown: a batch it stops is made again at the next start
         self.want_options = False  # `visual-mode options`: the widget shows the options window
         self.want_batch: int | None = None  # `visual-mode show <n>`: the widget shows the batch window
-        self.batch_no = self._next_batch_no()
         self.jobs: queue.Queue = queue.Queue()
         self._recover()
         self.next_expire = now() + EXPIRE_EVERY  # and at once:
         threading.Thread(target=expire_videos, daemon=True, name="expire-videos").start()
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
 
-    def _next_batch_no(self) -> int:
-        BATCHES.mkdir(parents=True, exist_ok=True)
-        nums = [int(m.group(1)) for p in BATCHES.iterdir() if (m := re.match(r"(\d+)-", p.name))]
-        return max(nums, default=0) + 1
 
     def _recover(self) -> None:
         """Recorded content of an earlier run that never made it into a processed batch (crash, quit,
@@ -884,6 +903,10 @@ class Controller:
             if self.auto:
                 self.next_auto = now() + self.auto
             self.status = f"Recording {self.screen['label']} · mic: {rec.audio}"
+            picked = str(config_value("audio") or "")
+            if picked and picked != "none" and picked != rec.audio:
+                self.status = f"Recording with {rec.audio}: {picked} is not connected"
+                log("microphone not connected, using another", picked=picked, using=rec.audio)
         return self.state()
 
     def stop(self) -> dict:
@@ -981,6 +1004,21 @@ class Controller:
                            else f"Will record {scr['label']}")
         return self.state()
 
+    def select_mic(self, name: str) -> dict:
+        """Pick the microphone: a name of audio_devices(), "" (the system's input) or "none". While recording, the
+        recorder starts anew with it at once (what was recorded so far stays, like a screen switch)."""
+        set_config("audio", name)
+        using = default_audio_device()
+        log("action select microphone", picked=name or "system input", using=using, recording=self.recording)
+        with self.lock:
+            switch = self.recording and self.rec and self.rec.audio != using
+        if switch:
+            self._replace_recorder("microphone switch")
+        with self.lock:
+            self.status = (f"Recording {self.screen['label']} · mic: {using}" if self.recording and self.screen
+                           else f"Microphone: {using}" if using != "none" else "No microphone: sound is not recorded")
+        return self.state()
+
     def _replace_recorder(self, reason: str) -> None:
         """Stop the running recorder, then start a new one on the selected screen (screen switch, or the
         watchdog found it dead or stalled). What the old one recorded stays and is sent with the batch."""
@@ -1063,8 +1101,7 @@ class Controller:
     def _queue(self, t0: float, t1: float, manual: bool, samples: list, apps: list,
                recovered: bool = False, deliver: dict | None = None, clipboard: bool = False) -> int:
         """Queue the batch t0..t1 for the worker (caller holds the lock). Recorders are not touched."""
-        no = self.batch_no
-        self.batch_no += 1
+        no = take_batch_number()
         entry = {"batch": no, "sent_at": now(), "auto": not manual, "state": "processing",
                  "seconds": round(self._recorded(t0, t1), 1)}
         self.history.appendleft(entry)
@@ -1331,7 +1368,7 @@ class Controller:
             "sending": self.sending,
             "restarting": self.restarting,
             "processing": self.busy + self.jobs.qsize(),
-            "next_batch": self.batch_no,
+            "next_batch": last_batch_number() + 1,
             "screen": self.screen and self.screen["label"],
             "recording_screen": self.rec.screen["label"] if (self.recording and self.rec) else None,
             "recorder": self.rec.name if self.rec else None,
@@ -1428,6 +1465,45 @@ def cmd_process_batch(path: str) -> None:
         log_exc("batch process failed", e, batch=task["job"].get("no"))
         work.write_text(json.dumps({"error": f"{type(e).__name__}: {e}"}, ensure_ascii=False))
         sys.exit(1)
+
+
+# Batch numbers go up strictly on this machine: a number is never handed out twice, also not after a batch was
+# skipped (its folder is deleted), batch folders were deleted, or visual-mode restarted. BATCH_COUNTER holds the
+# last one handed out.
+BATCH_COUNTER = HOME / "batch-counter"
+_batch_number_lock = threading.Lock()
+
+
+def last_batch_number() -> int:
+    """The highest batch number handed out so far: the counter, or a higher batch folder (a counter lost or
+    older than the folders); without a counter also the batch events, which outlive skipped batches."""
+    try:
+        counter = int(BATCH_COUNTER.read_text().strip() or 0)
+    except (OSError, ValueError):
+        counter = None
+    folders = [int(m.group(1)) for p in BATCHES.glob("*") if (m := re.match(r"(\d+)-", p.name))] \
+        if BATCHES.exists() else []
+    events = []
+    if counter is None and READY.exists():
+        for line in READY.read_text(errors="replace").splitlines():
+            m = re.search(r'"batch": (\d+)', line)
+            if m:
+                events.append(int(m.group(1)))
+    return max([counter or 0, *folders, *events])
+
+
+def take_batch_number() -> int:
+    """The next batch number, written down before it is used (written in full or not at all)."""
+    with _batch_number_lock:
+        no = last_batch_number() + 1
+        HOME.mkdir(parents=True, exist_ok=True)
+        tmp = BATCH_COUNTER.with_name(BATCH_COUNTER.name + ".tmp")
+        with tmp.open("w") as f:
+            f.write(f"{no}\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, BATCH_COUNTER)
+        return no
 
 
 def save_job(job: dict, d: Path) -> None:
@@ -3294,6 +3370,8 @@ def api_handler(ctl, quit_soon):
                 if u.path == "/retranscribe":
                     return self.reply(ctl.retranscribe(int(q.get("batch", ["0"])[0]), q.get("service", [""])[0],
                                                        q.get("send", ["0"])[0] == "1"))
+                if u.path == "/mic":
+                    return self.reply(ctl.select_mic(q.get("name", [""])[0]))
                 if u.path == "/auto":
                     return self.reply(ctl.set_auto(int(q.get("seconds", ["0"])[0])))
                 if u.path == "/say":
@@ -4345,9 +4423,38 @@ def run_app() -> None:
         def onMic_(self, sender):
             i = int(sender.indexOfSelectedItem())
             if 0 <= i < len(self.mic_items):
-                set_config("audio", self.mic_items[i])
                 log("ui microphone", device=self.mic_items[i] or "system default")
-                self.mic_key = None
+                self.pickMic(self.mic_items[i])
+
+        @objc.python_method  # a plain Python helper, not an Objective-C selector
+        def showMicMenu(self, sender):
+            """The banner's Choose… button: the inputs connected now, the system's input, or none."""
+            names, system = audio_devices(), system_audio_device()
+            menu = K.NSMenu.alloc().initWithTitle_("Microphone")
+            menu.setAutoenablesItems_(False)
+            head = menu.addItemWithTitle_action_keyEquivalent_("Record sound from", None, "")
+            head.setEnabled_(False)
+            for title, value in ([(n, n) for n in names] + [(f"System input ({system})", ""),
+                                                            ("No microphone", "none")]):
+                if value == "" and system == "none":
+                    continue
+                item = menu.addItemWithTitle_action_keyEquivalent_(title, "onMicChoice:", "")
+                item.setTarget_(self)
+                item.setRepresentedObject_(value)
+            log("ui click: choose microphone", connected=", ".join(names) or "none")
+            menu.popUpMenuPositioningItem_atLocation_inView_(None, K.NSMakePoint(0, sender.frame().size.height + 4),
+                                                             sender)
+
+        def onMicChoice_(self, sender):
+            value = str(sender.representedObject() or "")
+            log("ui microphone", device=value or "system default", via="banner")
+            self.pickMic(value)
+
+        @objc.python_method
+        def pickMic(self, value):
+            self.mic_key = None
+            self.permissions_checked = 0.0  # the banner goes at once
+            threading.Thread(target=ctl.select_mic, args=(value,), daemon=True, name="ui:microphone").start()
 
         @objc.python_method
         def syncMic(self):
@@ -4733,6 +4840,9 @@ def run_app() -> None:
                     self.banner_text.setStringValue_("Updating visual-mode…")
                     self.banner_btn.setEnabled_(False)
                 return
+            if kind == "mic":  # a menu of the inputs connected now, right at the button
+                self.showMicMenu(sender)
+                return
             if kind == "openai":  # the options window, where the key is changed and tested
                 ctl.want_options = True
                 return
@@ -4868,7 +4978,8 @@ def run_app() -> None:
                     self.banner_text.setStringValue_(" · ".join(p["text"] for p in problems))
                     kind = problems[0]["kind"]
                     self.banner_btn.setTitle_("Update" if kind in ("skill", "update") else
-                                              "Options" if kind == "openai" else "Settings")
+                                              "Options" if kind == "openai" else
+                                              "Choose…" if kind == "mic" else "Settings")
                 lap("permissions")
             self.syncCompact()
             lap("compact")
@@ -6141,20 +6252,30 @@ def main(argv: list[str]) -> None:
         elif cmd == "audio":
             arg = " ".join(argv[2:]).strip()
             names = audio_devices()
+            pick = None
             if arg in ("default", "system"):
-                set_config("audio", "")
+                pick = ""
             elif arg == "none":
-                set_config("audio", "none")
+                pick = "none"
             elif arg:
                 hits = [n for n in names if n.lower() == arg.lower()] or [n for n in names if arg.lower() in n.lower()]
                 if len(hits) != 1:
                     sys.exit(f"{'no' if not hits else 'more than one'} audio input matches {arg!r}; there are: "
-                             + ", ".join(names))
-                set_config("audio", hits[0])
+                             + (", ".join(names) or "none"))
+                pick = hits[0]
+            if pick is not None:
+                try:  # the widget switches a running recording at once
+                    api("POST", "/mic?" + urllib.parse.urlencode({"name": pick}), timeout=15)
+                except Exception:  # noqa: BLE001 - not running: the next recording uses it
+                    set_config("audio", pick)
             using = default_audio_device()
             print(f"audio input: {using}" + ("" if config_value("audio") else " (system default)"))
             for n in names:
                 print(("* " if n == using else "  ") + n)
+            problem = mic_problem(names)
+            if problem:
+                print(f"\n{problem}. Pick another: visual-mode audio <name> (part of a name is enough), "
+                      "visual-mode audio default, or visual-mode audio none")
             return
         elif cmd == "ring":
             arg = argv[2] if len(argv) > 2 else ""
