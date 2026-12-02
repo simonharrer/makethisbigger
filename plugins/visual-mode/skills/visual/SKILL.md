@@ -33,7 +33,7 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
   rarely helps then. Tell the user, and ask about the parts you cannot make sense of instead of guessing. A
   microphone close by helps the most: a headset or a USB microphone. Or voice processing, as in calls (less
   noise, an even level; the system's input only; on by default): `visual-mode voice on` if the user turned it
-  off, also in the options' microphone list.
+  off, also a checkbox under Microphone in the options.
   Raising the input volume in System Settings → Sound → Input helps a little. The widget shows a banner too
 
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,

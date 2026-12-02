@@ -4411,7 +4411,7 @@ def run_app() -> None:
         def buildOptions(self):
             """The options window: everything but the screen and the deliver mode, which stay in the widget.
             Built once, hidden; the gear button, the menu-bar menu and `visual-mode options` show it."""
-            W, H = 480, 500
+            W, H = 480, 548
             w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
                 K.NSMakeRect(0, 0, W, H), K.NSWindowStyleMaskTitled | K.NSWindowStyleMaskClosable,
                 K.NSBackingStoreBuffered, False)
@@ -4475,30 +4475,36 @@ def run_app() -> None:
             section(16, "Recording")
             row_label(46, "Microphone")
             self.micpick = popup(46, "onMic:", "Which microphone records; a close one transcribes much better "
-                                               "(a change applies from the next Record or Resume)")
-            row_label(78, "Send automatically")
-            self.autopick = popup(78, "onAuto:", "Send automatically (batches without speech are skipped)")
+                                               "(a change applies at once, also while recording)")
+            self.voicebox = checkbox(R(180, 76, W - 200, 20), "Voice processing, like calls", "onVoiceBox:")
+            self.voicebox.setToolTip_("Record the microphone as calls do: automatic gain, less noise, no echo of what "
+                                      "your speakers play. Works with the system's input only")
+            self.callbox = checkbox(R(180, 100, W - 200, 20), "Record the call too (the Mac's sound)", "onCallBox:")
+            self.callbox.setToolTip_("Also record what the Mac plays, such as the other people in a Zoom, Teams or "
+                                     "Meet call: their sentences become CALL lines. Tell them they are recorded")
+            row_label(126, "Send automatically")
+            self.autopick = popup(126, "onAuto:", "Send automatically (batches without speech are skipped)")
             self.auto_steps = []
-            row_label(110, "On screen")
-            self.ringbox = checkbox(R(180, 110, W - 200, 20), "Ring around the mouse cursor", "onRing:")
+            row_label(158, "On screen")
+            self.ringbox = checkbox(R(180, 158, W - 200, 20), "Ring around the mouse cursor", "onRing:")
             self.ringbox.setToolTip_("A ring follows the mouse cursor (grey, red while recording), so that people "
                                      "watching your screen see where you point")
-            self.notebox = checkbox(R(180, 134, W - 200, 20), "Note on the recorded screen", "onNote:")
+            self.notebox = checkbox(R(180, 182, W - 200, 20), "Note on the recorded screen", "onNote:")
             self.notebox.setToolTip_("The “Ready …” / “● REC …” note on the recorded display; the frame stays")
 
-            section(170, "Transcription")
-            row_label(200, "Spoken languages")
-            self.langpick = popup(200, "onLanguages:", "The languages whisper may hear; anything else it detects "
+            section(218, "Transcription")
+            row_label(248, "Spoken languages")
+            self.langpick = popup(248, "onLanguages:", "The languages whisper may hear; anything else it detects "
                                                        "is transcribed again in an allowed one")
             self.lang_items = []
-            row_label(232, "Speech")
-            self.modelpick = popup(232, "onModel:", "Who transcribes: the Mac's own speech recognition, a whisper "
+            row_label(280, "Speech")
+            self.modelpick = popup(280, "onModel:", "Who transcribes: the Mac's own speech recognition, a whisper "
                                                      "model on this Mac, or OpenAI in the cloud (sends the sound to "
                                                      "OpenAI, costs per minute)")
             self.model_items = []
-            self.model_info = text(R(180, 260, W - 200, 16), "", 11, hint)
+            self.model_info = text(R(180, 308, W - 200, 16), "", 11, hint)
             # with OpenAI picked, the API key goes where the model info is (kept in the Keychain, never shown)
-            self.keyfield = K.NSSecureTextField.alloc().initWithFrame_(R(180, 257, W - 200 - 68, 22))
+            self.keyfield = K.NSSecureTextField.alloc().initWithFrame_(R(180, 305, W - 200 - 68, 22))
             self.keyfield.setTarget_(self)
             self.keyfield.setAction_("onOpenAIKey:")
             self.keyfield.cell().setSendsActionOnEndEditing_(True)
@@ -4507,32 +4513,32 @@ def run_app() -> None:
             self.keyfield.setHidden_(True)
             v.addSubview_(self.keyfield)
             self.keytest = K.NSButton.buttonWithTitle_target_action_("Test", self, "onOpenAITest:")
-            self.keytest.setFrame_(R(W - 20 - 62, 255, 62, 26))
+            self.keytest.setFrame_(R(W - 20 - 62, 303, 62, 26))
             self.keytest.setToolTip_("Send one second of silence to OpenAI with the saved key: shows whether the "
                                      "key works and the account can transcribe (costs next to nothing)")
             self.keytest.setHidden_(True)
             v.addSubview_(self.keytest)
             self.key_result = None  # (ok, text) of the last test, shown in the key field until the key changes
-            row_label(284, "Words to expect")
-            self.words = field(R(180, 282, W - 200, 22), "onWords:", "e.g. Entropy Data, ODCS, Orchard",
+            row_label(332, "Words to expect")
+            self.words = field(R(180, 330, W - 200, 22), "onWords:", "e.g. Entropy Data, ODCS, Orchard",
                                "Names and terms whisper should spell right: product names, colleagues, jargon")
-            text(R(180, 308, W - 200, 16), "Written the way they should be spelled.", 11, hint)
+            text(R(180, 356, W - 200, 16), "Written the way they should be spelled.", 11, hint)
 
-            section(336, "Shortcuts")
+            section(384, "Shortcuts")
             self.sc_fields = {}
             for k, (action, title) in enumerate((("record", "Record / pause"), ("send", "Implement"),
                                                   ("copy", "Send to clipboard"))):
                 left = 20 + k * 150
-                text(R(left, 366, 140, 16), title, 11, hint)
-                f = field(R(left, 384, 140, 22), "onShortcut:", "none", "e.g. ctrl+alt+r · empty: no shortcut")
+                text(R(left, 414, 140, 16), title, 11, hint)
+                f = field(R(left, 432, 140, 22), "onShortcut:", "none", "e.g. ctrl+alt+r · empty: no shortcut")
                 f.setTag_(k)
                 self.sc_fields[action] = f
-            self.sc_info = text(R(20, 410, W - 40, 16), "ctrl, alt, cmd or shift with a key, e.g. ctrl+alt+r; "
+            self.sc_info = text(R(20, 458, W - 40, 16), "ctrl, alt, cmd or shift with a key, e.g. ctrl+alt+r; "
                                 "empty = no shortcut", 11, hint)
 
-            section(434, "Video")
-            row_label(460, "Keep a batch's video")
-            self.videopick = popup(460, "onVideo:", "How long a batch keeps its video with sound, so that the "
+            section(482, "Video")
+            row_label(508, "Keep a batch's video")
+            self.videopick = popup(508, "onVideo:", "How long a batch keeps its video with sound, so that the "
                                                     "agent can take a closer look (`visual-mode frames`) and "
                                                     "you can listen again")
             self.video_items = []
@@ -4875,14 +4881,6 @@ def run_app() -> None:
 
         def onMic_(self, sender):
             i = int(sender.indexOfSelectedItem())
-            if i >= len(self.mic_items):  # below the microphones: voice processing or the call, on or off
-                call = i > len(self.mic_items) + 1
-                on = not (call_recording() if call else voice_processing())
-                log("ui call recording" if call else "ui voice processing", on=on)
-                self.mic_key = None  # the menu shows the microphone again, and the new state
-                threading.Thread(target=ctl.set_call if call else ctl.set_voice, args=(on,), daemon=True,
-                                 name="ui:call" if call else "ui:voice").start()
-                return
             if 0 <= i < len(self.mic_items):
                 log("ui microphone", device=self.mic_items[i] or "system default")
                 self.pickMic(self.mic_items[i])
@@ -4930,19 +4928,23 @@ def run_app() -> None:
             self.mic_items = [k for k, _ in items]
             self.micpick.removeAllItems()
             self.micpick.addItemsWithTitles_([title for _, title in items])
-            if not WINDOWS:
-                self.micpick.menu().addItem_(K.NSMenuItem.separatorItem())
-                self.micpick.addItemWithTitle_("Voice processing, like calls")  # it sends onMic: like the rest
-                voice = self.micpick.lastItem()
-                voice.setState_(1 if voice_processing() else 0)
-                voice.setToolTip_("Record the microphone as calls do: automatic gain, less noise, no echo of what "
-                                  "your speakers play. Works with the system's input only")
-                self.micpick.addItemWithTitle_("Record the call too (the Mac's sound)")
-                call = self.micpick.lastItem()
-                call.setState_(1 if call_recording() else 0)
-                call.setToolTip_("Also record what the Mac plays, such as the other people in a Zoom, Teams or Meet "
-                                 "call: their sentences become CALL lines. Tell them they are recorded")
+            self.voicebox.setState_(1 if voice_processing() else 0)
+            self.callbox.setState_(1 if call_recording() else 0)
+            self.voicebox.setEnabled_(not WINDOWS)
+            self.callbox.setEnabled_(not WINDOWS)
             self.micpick.selectItemAtIndex_(self.mic_items.index(picked) if picked in self.mic_items else 0)
+
+        def onVoiceBox_(self, sender):
+            on = bool(sender.state())
+            log("ui voice processing", on=on)
+            self.mic_key = None
+            threading.Thread(target=ctl.set_voice, args=(on,), daemon=True, name="ui:voice").start()
+
+        def onCallBox_(self, sender):
+            on = bool(sender.state())
+            log("ui call recording", on=on)
+            self.mic_key = None
+            threading.Thread(target=ctl.set_call, args=(on,), daemon=True, name="ui:call").start()
 
         def onRing_(self, sender):
             shown = bool(sender.state()) if sender is self.ringbox else not cursor_ring_shown()
