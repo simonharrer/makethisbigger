@@ -2,6 +2,11 @@
 
 What changed for you in each version of /visual. `visual-mode update` brings you the latest.
 
+## 1.11.1 (2026-12-02)
+
+- The widget no longer freezes for 2 seconds when recording starts, and switching the screen or microphone
+  while recording no longer loses what you say meanwhile.
+
 ## 1.11.0 (2026-12-02)
 
 - Voice processing and recording the call are on by default. Turn them off in the options' microphone list, or

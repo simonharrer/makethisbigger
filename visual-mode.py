@@ -623,6 +623,7 @@ class Recorder:
         self.call_on = False  # this recorder's chunks have a second sound track, the call
         self.call_note: str | None = None  # why the call is not recorded though it is on
         self._clock = 0.0  # with a sound helper: the wall-clock time of the recording's time 0 (see clock)
+        self._prepared: tuple | None = None  # the sound helpers' (pipe, start), once prepare ran
         self.capture = "avfoundation"
         self.started_at = now()
         self.stopped_at: float | None = None
@@ -714,8 +715,8 @@ class Recorder:
         avfoundation, which can bring the raw microphone in the same input (as before vmvoice).
         Returns {"args": inputs and -map, "fds": pipes to pass, "timed": the picture's clock options,
         "screen_audio": the audio part of the avfoundation screen input, "codec": the sound's encoding}."""
-        voice = self.start_voice() if self.audio != "none" else None
-        call = self.start_call()
+        self.prepare()
+        voice, call = self._prepared
         self.call_on = call is not None
         mic = self.audio != "none"
         codec = ["-c:a", "aac", "-b:a", "96k", "-ac", "1"] if (mic or call) else []
@@ -751,6 +752,16 @@ class Recorder:
             maps += ["-map", f"{n}:a", f"-metadata:s:a:{n - 1}", "title=call"]
         return {"args": args + maps, "fds": fds, "timed": ["-copyts", "-itsoffset", self.clock()],
                 "screen_audio": "none", "codec": codec}
+
+    def prepare(self) -> None:
+        """Start the sound helpers (vmvoice for the microphone, vmvoice --call for the call) and wait until they
+        record: about 2 s with voice processing. start() does it if it was not done; a recorder that replaces
+        another prepares while the old one still records, so that nothing said in between is lost. Not under the
+        controller's lock: the widget would stand still meanwhile."""
+        if self._prepared is None:
+            voice = self.start_voice() if self.audio != "none" and not WINDOWS else None
+            call = self.start_call() if not WINDOWS else None
+            self._prepared = (voice, call)
 
     def start_helper(self, kind: str, args: list[str]) -> tuple[subprocess.Popen, int, float] | None:
         """Start vmvoice (kind "vmvoice", the microphone; "vmcall", the Mac's sound) writing into a pipe, and wait
@@ -1080,6 +1091,7 @@ class Controller:
         self.busy = 0
         self.child: subprocess.Popen | None = None  # the process making the current batch (Controller._process)
         self.quitting = False  # set by shutdown: a batch it stops is made again at the next start
+        self.starting = False  # a recorder is being started (Record or Resume): about 2 s with voice processing
         self.want_options = False  # `visual-mode options`: the widget shows the options window
         self.want_batch: int | None = None  # `visual-mode show <n>`: the widget shows the batch window
         self.jobs: queue.Queue = queue.Queue()
@@ -1135,14 +1147,27 @@ class Controller:
         while self.restarting:
             time.sleep(0.05)
         with self.lock:
-            if self.recording:
+            if self.recording or self.starting:
                 return self.state()
             if not self.screen:
                 self.status = "No screen selected · pick one to record"
                 return {"ok": False, "error": "no screen selected"}
             fresh = not self.has_unsent()
-            rec = Recorder(self.screen, default_audio_device())
+            self.starting = True
+            screen = self.screen
+        # outside the lock: starting takes about 2 s with voice processing, and the widget refreshes meanwhile
+        # (it shows Starting…); Pause waits until it is done
+        rec = Recorder(screen, default_audio_device())
+        try:
+            rec.prepare()
             rec.start()
+        except Exception:
+            rec.stop_voice()
+            with self.lock:
+                self.starting = False
+            raise
+        with self.lock:
+            self.starting = False
             self.rec = rec
             self.recorders.append(rec)
             self.recording = True
@@ -1169,7 +1194,7 @@ class Controller:
         """Pause at once: the recorder finishes its last chunk in the background (up to 2 s). A batch sent
         meanwhile waits for that chunk (see _parts); Resume and quitting wait for the recorder to end."""
         log("action stop (pause)", recording=self.recording)
-        while self.restarting:
+        while self.restarting or self.starting:
             time.sleep(0.05)
         with self.lock:
             if not self.recording:
@@ -1318,23 +1343,32 @@ class Controller:
                 return
             self.restarting = True
         log("recorder replace", reason=reason, old=old.name)
+        new = None
         try:
+            with self.lock:
+                screen = self.screen
+            if screen:  # the new one's sound helpers get ready while the old one still records (about 2 s)
+                new = Recorder(screen, default_audio_device())
+                new.prepare()
             old.stop()
             with self.lock:
-                if not self.recording or self.rec is not old:
+                if not self.recording or self.rec is not old or not self.screen:
+                    if new:
+                        new.stop_voice()
+                    if self.recording and self.rec is old:
+                        self.recording, self.rec, self.next_auto = False, None, None
+                        self.status = "Screen gone · recording paused"
                     return
-                if not self.screen:
-                    self.recording, self.rec, self.next_auto = False, None, None
-                    self.status = "Screen gone · recording paused"
-                    return
-                new = Recorder(self.screen, default_audio_device())
-                new.start()
+            new.start()  # quick now: not under the lock
+            with self.lock:
                 # recording was meant to go on while the old one was being stopped: count that as its
                 # span, so a recorder that had to be killed shows up as a gap, not as a pause
                 old.stopped_at = new.started_at
                 self.rec = new
                 self.recorders.append(new)
         except Exception as e:  # noqa: BLE001
+            if new:
+                new.stop_voice()
             log_exc("recorder replace failed, recording stopped", e)
             with self.lock:
                 self.recording, self.rec, self.next_auto = False, None, None
@@ -1659,6 +1693,7 @@ class Controller:
             "sending": self.sending,
             "restarting": self.restarting,
             "processing": self.busy + self.jobs.qsize(),
+            "starting": self.starting,
             "next_batch": last_batch_number() + 1,
             "screen": self.screen and self.screen["label"],
             "recording_screen": self.rec.screen["label"] if (self.recording and self.rec) else None,
@@ -1844,8 +1879,11 @@ def join_chunks(part: dict, t0: float, t1: float, work: Path, i: int) -> Clip | 
     log("chunks joined", rec=part["rec"], chunks=len(chunks), duration=duration)
     # the span recorded is what the chunks cover in wall-clock time; an unfinished chunk can have broken
     # packet times, so the file may be shorter (frames and audio offsets are clamped to it)
+    # the sound helpers record from before the recorder started (see Recorder.prepare): while a recorder was
+    # replaced, the old one still recorded then, so that part is left to it (expected: when this one started)
+    begin = max(t0, start, part.get("expected", [start])[0])
     return Clip(out, part["screen"], part["audio"], start, duration,
-                max(t0, start), min(t1, max(start + duration, chunks[-1]["end"])), part.get("capture"),
+                begin, min(t1, max(start + duration, chunks[-1]["end"])), part.get("capture"),
                 call=bool(part.get("call")))
 
 
