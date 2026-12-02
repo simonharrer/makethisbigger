@@ -71,3 +71,4 @@ You choose in the widget: a new pull request for every batch, commits on main, o
 ## Compared with Scrawl
 
 - https://visual-mode.com/vs-scrawl/: Scrawl (scrawl.kitlangton.com, MIT) solves the same problem with one capture per shortcut, pasted into the agent, with drawing on the screen and transcription always on the device. /visual runs a session in which each batch goes to the agent by itself while you keep talking and pointing.
+- https://visual-mode.com/changelog/: what changed in each version (from CHANGELOG.md in the repository).

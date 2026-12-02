@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>/visual changelog</title>
+<meta name="description" content="What changed in each version of /visual, visual mode for coding agents. Latest: 1.10.0.">
+<meta name="robots" content="index, follow">
+<meta name="author" content="Simon Harrer">
+<link rel="canonical" href="https://visual-mode.com/changelog/">
+<link rel="icon" href="../favicon.ico" sizes="48x48">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#0c0b0b">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="visual-mode.com">
+<meta property="og:title" content="/visual changelog">
+<meta property="og:description" content="What changed in each version of /visual. Latest: 1.10.0.">
+<meta property="og:url" content="https://visual-mode.com/changelog/">
+<meta property="og:image" content="https://visual-mode.com/assets/social-card.jpg">
+<link rel="preload" href="../assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  .changelog { padding-block: clamp(28px, 6vw, 72px); }
+  .changelog h1 { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: clamp(40px, 6vw, 72px); line-height: 1.05; margin-bottom: 20px; }
+  .changelog > p { color: var(--soft); max-width: 72ch; line-height: 1.6; }
+  .release { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .release h2 { font-size: clamp(22px, 2.4vw, 28px); margin: 0 0 12px; display: flex; gap: 14px; align-items: baseline; }
+  .release h2 a { color: var(--ink); text-decoration: none; }
+  .release time { color: var(--muted); font-size: 15px; font-weight: 400; }
+  .release ul { padding-left: 20px; }
+  .release li { color: var(--soft); max-width: 72ch; line-height: 1.6; }
+  .release li + li { margin-top: 6px; }
+  .changelog a { color: var(--ink); }
+</style>
+<script defer src="https://cloud.umami.is/script.js" data-website-id="f9e2ac70-46d7-4293-8c31-76a94aecc902" data-domains="visual-mode.com,www.visual-mode.com"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top wrap">
+  <a class="mark" href="../" aria-label="/visual, home"><img src="../favicon.svg" alt="" width="38" height="38"><span>/visual</span></a>
+  <nav aria-label="Main">
+    <a href="../#how">How it works</a>
+    <a href="../#faq">Questions</a>
+    <a class="pill" href="https://github.com/simonharrer/visual-mode" data-umami-event="github" data-umami-event-placement="nav">GitHub</a>
+    <a class="pill primary" href="../#install" data-umami-event="install-cta">Install</a>
+  </nav>
+</header>
+
+<main id="main" class="changelog wrap">
+  <p class="eyebrow">Changelog</p>
+  <h1>What's new in /visual</h1>
+  <p>What changed for you in each version of /visual. <code>visual-mode update</code> brings you the latest.</p>
+  <section class="release" id="v1-10-0">
+    <h2><a href="#v1-10-0">1.10.0</a> <time datetime="2026-12-02">2026-12-02</time></h2>
+    <ul><li>Record the call too: the other people in a Zoom, Teams or Meet call (or a video you show) are transcribed as <code>CALL</code> lines next to what you say, with frames of where you pointed. Options → microphone list, or <code>visual-mode call on</code>.</li></ul>
+  </section>
+  <section class="release" id="v1-9-0">
+    <h2><a href="#v1-9-0">1.9.0</a> <time datetime="2026-12-02">2026-12-02</time></h2>
+    <ul><li>Voice processing, like in calls: less background noise and an even level from your microphone. Options → microphone list, or <code>visual-mode voice on</code>.</li></ul>
+  </section>
+  <section class="release" id="v1-8-0">
+    <h2><a href="#v1-8-0">1.8.0</a> <time datetime="2026-12-02">2026-12-02</time></h2>
+    <ul><li>A quiet microphone is raised to a normal level before transcribing, and the widget tells you when your voice was too quiet to understand well.</li><li>Play video in the batch window (or <code>visual-mode video &lt;n&gt;</code>) to watch and hear a batch again.</li></ul>
+  </section>
+  <section class="release" id="v1-7-0">
+    <h2><a href="#v1-7-0">1.7.0</a> <time datetime="2026-12-02">2026-12-02</time></h2>
+    <ul><li>The widget warns when the microphone you picked is not connected and lets you choose another; a new choice applies at once, even while recording.</li><li>Batch numbers never repeat.</li></ul>
+  </section>
+  <section class="release" id="v1-6-3">
+    <h2><a href="#v1-6-3">1.6.3</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Web pages can no longer control the widget. Batch videos are deleted on time even when you record nothing new.</li></ul>
+  </section>
+  <section class="release" id="v1-6-2">
+    <h2><a href="#v1-6-2">1.6.2</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Quitting while a batch is processed no longer loses it: it is made at the next start.</li></ul>
+  </section>
+  <section class="release" id="v1-6-1">
+    <h2><a href="#v1-6-1">1.6.1</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Batches are ready about three times faster after Implement.</li></ul>
+  </section>
+  <section class="release" id="v1-6-0">
+    <h2><a href="#v1-6-0">1.6.0</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Saying "here" or "look" while pointing adds a frame of exactly that moment.</li><li>The widget no longer stalls while a batch is processed.</li><li>OpenAI: a banner when your key has no credits left or is invalid, and better sentence times.</li></ul>
+  </section>
+  <section class="release" id="v1-5-0">
+    <h2><a href="#v1-5-0">1.5.0</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>The batch window shows the screenshots next to each sentence, and which model transcribed it.</li><li>⌘V works in text fields, such as the OpenAI key.</li></ul>
+  </section>
+  <section class="release" id="v1-4-1">
+    <h2><a href="#v1-4-1">1.4.1</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Clicking a batch in the Log opens it again.</li></ul>
+  </section>
+  <section class="release" id="v1-4-0">
+    <h2><a href="#v1-4-0">1.4.0</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Click a batch in the Log to read what was said, sentence by sentence.</li><li>Pause responds at once, and the widget stays quick while a batch is processed.</li><li>A Test button checks your OpenAI key.</li></ul>
+  </section>
+  <section class="release" id="v1-3-0">
+    <h2><a href="#v1-3-0">1.3.0</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Transcribe a batch again when the transcript came out wrong: <code>visual-mode retranscribe &lt;n&gt;</code>, or the batch window.</li></ul>
+  </section>
+  <section class="release" id="v1-2-1">
+    <h2><a href="#v1-2-1">1.2.1</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Batch videos keep their sound for 24 hours, to listen again or transcribe anew.</li></ul>
+  </section>
+  <section class="release" id="v1-2-0">
+    <h2><a href="#v1-2-0">1.2.0</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>Choose who transcribes: whisper on your Mac, the Mac's own speech recognition, or OpenAI with your key.</li><li>Whisper makes up less text in silences.</li></ul>
+  </section>
+  <section class="release" id="v1-1-1">
+    <h2><a href="#v1-1-1">1.1.1</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>After an update, your agent follows the new skill right away.</li></ul>
+  </section>
+  <section class="release" id="v1-1-0">
+    <h2><a href="#v1-1-0">1.1.0</a> <time datetime="2026-12-01">2026-12-01</time></h2>
+    <ul><li>The widget and your agent tell you when a new version is out; <code>visual-mode update</code> installs it.</li></ul>
+  </section>
+  <section class="release" id="v1-0-6">
+    <h2><a href="#v1-0-6">1.0.6</a> <time datetime="2026-11-30">2026-11-30</time></h2>
+    <ul><li>An orange Paused badge on the recorded screen.</li></ul>
+  </section>
+  <section class="release" id="v1-0-5">
+    <h2><a href="#v1-0-5">1.0.5</a> <time datetime="2026-11-30">2026-11-30</time></h2>
+    <ul><li>Batches reach Claude Code again when /visual is started from the plugin.</li><li>Frame and cursor ring turn orange while paused with something not sent.</li></ul>
+  </section>
+  <section class="release" id="v1-0-4">
+    <h2><a href="#v1-0-4">1.0.4</a> <time datetime="2026-11-30">2026-11-30</time></h2>
+    <ul><li>Works with any app on the screen, not only the browser.</li></ul>
+  </section>
+  <section class="release" id="v1-0-3">
+    <h2><a href="#v1-0-3">1.0.3</a> <time datetime="2026-11-30">2026-11-30</time></h2>
+    <ul><li>A shorter widget: Deliver picker first, the display as a button next to the gear, and a Log.</li></ul>
+  </section>
+  <section class="release" id="v1-0-2">
+    <h2><a href="#v1-0-2">1.0.2</a> <time datetime="2026-11-30">2026-11-30</time></h2>
+    <ul><li>The agent's latest message folds away with the batches sent.</li></ul>
+  </section>
+  <section class="release" id="v1-0-1">
+    <h2><a href="#v1-0-1">1.0.1</a> <time datetime="2026-11-30">2026-11-30</time></h2>
+    <ul><li>Send is now Implement, and the widget shows its version.</li></ul>
+  </section>
+  <section class="release" id="v1-0-0">
+    <h2><a href="#v1-0-0">1.0.0</a> <time datetime="2026-11-30">2026-11-30</time></h2>
+    <ul><li>/visual as a plugin for Claude Code, Codex and GitHub Copilot.</li></ul>
+  </section>
+</main>
+
+<footer class="foot wrap">
+  <a class="mark small" href="../" aria-label="/visual, home"><img src="../favicon.svg" alt="" width="28" height="28"><span>/visual</span></a>
+  <p>An independent open-source project under the MIT licence. Claude and Claude Code are trademarks of Anthropic. This page sets no cookies. Visits are counted with <a href="https://umami.is">Umami</a>, without cookies and without profiles of single visitors.</p>
+  <p><a href="https://simonharrer.com/legal.html">Imprint</a> · <a href="https://github.com/simonharrer/visual-mode/blob/main/CHANGELOG.md">CHANGELOG.md</a></p>
+</footer>
+</body>
+</html>
