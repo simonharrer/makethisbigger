@@ -117,7 +117,8 @@ what was recorded but not sent yet. The display that is recorded has a frame aro
 while recording and orange while paused with something not sent yet. **Log** unfolds the agent's latest message and the last batches you sent; click a batch to read what was said, with its
 screenshots if you like and the model that transcribed it (or `visual-mode show <n>`), to play its video with sound
 (`visual-mode video <n>`, for 24 hours), and to transcribe it again.
-The gear opens the options: the microphone, automatic sending, how your speech is transcribed (languages, speech
+The gear opens the options: the microphone (with voice processing as in calls: less noise, an even level),
+automatic sending, how your speech is transcribed (languages, speech
 model, words to expect), shortcuts, and how long videos are kept. Speech can be transcribed three ways: with
 whisper on your Mac (default), with the Mac's own speech recognition (macOS 26 or later; fast, weaker with jargon), or
 with OpenAI, with your own API key (better with German and jargon, but your voice is then sent to OpenAI and billed

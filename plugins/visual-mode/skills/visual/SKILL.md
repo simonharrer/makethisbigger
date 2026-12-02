@@ -27,8 +27,9 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
   `timeline-before.md`), and prints the new transcript; then read the new `timeline.md`
 - a `Sound: the voice was very quiet` line: the microphone was too far away or set too low. Transcribing again
   rarely helps then. Tell the user, and ask about the parts you cannot make sense of instead of guessing. A
-  microphone close by helps the most: a headset or a USB microphone. Otherwise they can raise the input
-  volume in System Settings → Sound → Input. The widget shows a banner too
+  microphone close by helps the most: a headset or a USB microphone. Or voice processing, as in calls (less
+  noise, an even level; the system's input only): `visual-mode voice on`, also in the options' microphone list.
+  Raising the input volume in System Settings → Sound → Input helps a little. The widget shows a banner too
 
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,
 Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can do, both ways are given.

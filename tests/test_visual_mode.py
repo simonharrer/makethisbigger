@@ -600,3 +600,24 @@ def test_a_batch_video_plays_as_mp4_and_goes_with_the_video(monkeypatch):
     assert not (d / "video-0.mkv").exists() and not (d / "video-0.mp4").exists()
     with pytest.raises(RuntimeError, match="keeps no video"):
         vm.play_batch_video(no)
+
+
+# -- voice processing ------------------------------------------------------------------------------------------------
+
+def test_voice_processing_only_for_the_systems_input(monkeypatch):
+    monkeypatch.setattr(vm, "WINDOWS", False)
+    monkeypatch.setitem(vm.VOICE, "ready", True)
+    monkeypatch.setitem(vm.VOICE, "failed", None)
+    vm.set_config("voice_processing", False)
+    assert vm.voice_problem_for("USB Advanced Audio Device", "MacBook Pro Microphone") is None  # off: nothing to say
+    vm.set_config("voice_processing", True)
+    try:
+        assert vm.voice_problem_for("MacBook Pro Microphone", "MacBook Pro Microphone") is None
+        assert vm.voice_problem_for("none", "MacBook Pro Microphone") is None
+        assert "needs the system's input (MacBook Pro Microphone)" in vm.voice_problem_for(
+            "USB Advanced Audio Device", "MacBook Pro Microphone")
+        monkeypatch.setitem(vm.VOICE, "failed", "vmvoice: voice processing is not available")
+        assert vm.voice_problem_for("MacBook Pro Microphone", "MacBook Pro Microphone").startswith(
+            "voice processing failed")
+    finally:
+        vm.set_config("voice_processing", False)

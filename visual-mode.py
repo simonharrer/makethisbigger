@@ -34,6 +34,8 @@ Commands:
                            VISUAL_MODE_VIDEO_HOURS (24); prints their paths and one sheet with all of them
   visual-mode show [n]         open the window with batch n (default: the latest): what was said, when, and
                            how it was transcribed (also: click a batch in the widget's Log)
+  visual-mode voice [on|off]   record the microphone through macOS voice processing, as calls do (automatic
+                           gain, noise suppression, echo cancellation; the system's input only)
   visual-mode video [n]        play the video of batch n (default: the latest), with sound, while it is kept
                            (VISUAL_MODE_VIDEO_HOURS, 24)
   visual-mode retry <n>        process a failed batch again from the raw video it kept
@@ -222,6 +224,12 @@ CAPTURE = "gdigrab" if WINDOWS else os.environ.get("VISUAL_MODE_CAPTURE", "sck")
 SCK_SOURCE = Path(os.path.realpath(__file__)).parent / "vmcapture.swift"
 SCK_BINARY = HOME / "bin" / "vmcapture"
 SCK = {"ready": False, "failed": None}  # failed: why the helper cannot be used (then: avfoundation)
+# Voice processing (an option): vmvoice records the microphone as calls do, with automatic gain, noise suppression
+# and echo cancellation, and hands ffmpeg the sound in place of the raw microphone
+VOICE_SOURCE = Path(os.path.realpath(__file__)).parent / "vmvoice.swift"
+VOICE_BINARY = HOME / "bin" / "vmvoice"
+VOICE = {"ready": False, "failed": None}  # failed: why it cannot be used (then: the raw microphone)
+VOICE_RATE = 48000
 MAX_CAPTURE_WIDTH = 3840
 
 
@@ -416,6 +424,48 @@ def write_consumed(t: float) -> None:
     tmp.replace(CONSUMED)
 
 
+def ensure_voice() -> None:
+    """Build the vmvoice helper when it is missing or older than its source (about 20 s, once)."""
+    if WINDOWS:
+        return
+    try:
+        if not VOICE_SOURCE.exists():
+            raise RuntimeError(f"{VOICE_SOURCE} missing")
+        if not VOICE_BINARY.exists() or VOICE_BINARY.stat().st_mtime < VOICE_SOURCE.stat().st_mtime:
+            VOICE_BINARY.parent.mkdir(parents=True, exist_ok=True)
+            log("vmvoice build", source=str(VOICE_SOURCE))
+            r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", str(VOICE_SOURCE), "-o",
+                                str(VOICE_BINARY)], capture_output=True, text=True, timeout=600)
+            if r.returncode != 0:
+                raise RuntimeError(f"swiftc failed: {(r.stderr or r.stdout)[-300:]}")
+        VOICE["ready"] = True
+        log("vmvoice ready", binary=str(VOICE_BINARY))
+    except Exception as e:  # noqa: BLE001
+        VOICE["failed"] = str(e)
+        log_exc("vmvoice unavailable, recording the microphone as it is", e)
+
+
+def voice_processing() -> bool:
+    """Whether the microphone is recorded through voice processing (`visual-mode voice on|off`, the options)."""
+    return bool(config_value("voice_processing", False))
+
+
+def voice_problem_for(audio: str, system: str | None = None) -> str | None:
+    """Why a recording from microphone audio cannot use voice processing now (None: it can, or it is off). macOS
+    does it only for the system's input: another microphone is recorded as it is."""
+    if not voice_processing() or audio == "none" or WINDOWS:
+        return None
+    if VOICE["failed"]:
+        return f"voice processing failed ({VOICE['failed'][:120]})"
+    if not VOICE["ready"]:
+        return "voice processing is not ready yet (its helper is being built)"
+    system = system_audio_device() if system is None else system
+    if audio != system:
+        return (f"voice processing needs the system's input ({system}): pick {audio} in System Settings → Sound "
+                f"→ Input, or pick the system's input here")
+    return None
+
+
 def ensure_sck() -> None:
     """Build the vmcapture helper when it is missing or older than its source (about 25 s, once)."""
     if CAPTURE != "sck" or WINDOWS:
@@ -544,6 +594,8 @@ class Recorder:
         self.audio = audio
         self.proc: subprocess.Popen | None = None
         self.helper: subprocess.Popen | None = None  # vmcapture, when capturing with ScreenCaptureKit
+        self.voice: subprocess.Popen | None = None  # vmvoice, when the microphone goes through voice processing
+        self.voice_note: str | None = None  # why voice processing is not used though it is on
         self.capture = "avfoundation"
         self.started_at = now()
         self.stopped_at: float | None = None
@@ -595,15 +647,21 @@ class Recorder:
             return self.start_windows()
         if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] and self.screen.get("id") is not None:
             return self.start_sck()
+        voice = self.start_voice()
         cmd = [
             FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostats", "-y",
             # On some macOS versions AVFoundation hands out screen frames with pts 0 (and ignores
             # -framerate); without wall-clock timestamps the video time barely advances and no chunk is
             # ever finished. fps= then brings the frame rate down to FPS.
             "-use_wallclock_as_timestamps", "1",
+            *(["-copyts", "-itsoffset", self.clock()] if voice else []),
             "-f", "avfoundation", "-capture_cursor", "1", "-capture_mouse_clicks", "1",
             "-framerate", str(FPS),
-            "-i", f"Capture screen {self.screen['index']}:{self.audio}",
+            "-i", f"Capture screen {self.screen['index']}:{'none' if voice else self.audio}",
+        ]
+        if voice:
+            cmd += voice[0] + ["-map", "0:v", "-map", "1:a"]
+        cmd += [
             "-vf", f"fps={FPS},scale='min(3840,iw)':-2",
             "-c:v", "h264_videotoolbox", "-b:v", "5M", "-g", str(FPS * CHUNK_SECONDS),
         ]
@@ -620,10 +678,63 @@ class Recorder:
         self.started_at = self.grew_at = now()
         self.proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-            stderr=(self.dir / "ffmpeg.log").open("w"),
+            stderr=(self.dir / "ffmpeg.log").open("w"), pass_fds=(voice[1],) if voice else (),
         )
+        if voice:
+            os.close(voice[1])
         log("recorder start", rec=self.name, pid=self.proc.pid,
-            screen=f"{self.screen['index']}:{self.screen.get('label', '')}", audio=self.audio)
+            screen=f"{self.screen['index']}:{self.screen.get('label', '')}", audio=self.audio,
+            voice_processing=bool(voice))
+
+    def start_voice(self) -> tuple[list[str], int] | None:
+        """With voice processing on: start vmvoice and wait until it records (about 2 s, so the first words are
+        not lost). Returns ffmpeg's input arguments for its sound and the pipe ffmpeg reads it from; None: record
+        the microphone as it is (voice processing off, not possible, or failed: voice_note says why)."""
+        self.voice_note = voice_problem_for(self.audio)
+        if not voice_processing() or self.audio == "none" or self.voice_note:
+            if self.voice_note:
+                log("voice processing not used", rec=self.name, why=self.voice_note)
+            return None
+        read, write = os.pipe()
+        err = self.dir / "vmvoice.log"
+        self.voice = subprocess.Popen([str(VOICE_BINARY), "--rate", str(VOICE_RATE)], stdin=subprocess.DEVNULL,
+                                      stdout=write, stderr=err.open("w"))
+        os.close(write)
+        deadline = now() + 6
+        first = None
+        while now() < deadline and self.voice.poll() is None and first is None:
+            time.sleep(0.05)
+            m = re.search(r"first sound at (\d+\.\d+)", self.voice_tail())
+            first = float(m.group(1)) if m else None
+        if self.voice.poll() is not None or first is None:
+            why = self.voice_tail() or f"vmvoice exited with {self.voice.returncode}"
+            self.voice.kill()
+            self.voice.wait()
+            self.voice = None
+            os.close(read)
+            VOICE["failed"] = why
+            self.voice_note = f"voice processing failed ({why[:120]})"
+            log("vmvoice failed, recording the microphone as it is", rec=self.name, error=why)
+            return None
+        # the recording's time 0 is the first sample: the sound is timed by counting samples from there, the
+        # picture by the wall clock (see clock)
+        self._clock = first
+        # /dev/fd/N, not pipe:N: with an input called pipe:… ffmpeg stops listening for q, and could not be stopped
+        args = ["-f", "s16le", "-ar", str(VOICE_RATE), "-ac", "1", "-i", f"/dev/fd/{read}"]
+        return args, read
+
+    def clock(self) -> str:
+        """With vmvoice, the recording's time 0 is when its first sample was recorded (the sound is timed by
+        counting samples from there), and the picture keeps its wall-clock times counted from then (-copyts,
+        -itsoffset). ffmpeg cannot tell when raw sound from a pipe starts: without this, it would start the sound
+        and the picture together, a second or more apart."""
+        return f"{-self._clock:.6f}"
+
+    def voice_tail(self) -> str:
+        try:
+            return " | ".join((self.dir / "vmvoice.log").read_text(errors="replace").strip().splitlines()[-2:])
+        except OSError:
+            return ""
 
     def start_sck(self) -> None:
         """ScreenCaptureKit: vmcapture writes raw frames into a FIFO that ffmpeg reads, without visual-mode's
@@ -633,13 +744,17 @@ class Recorder:
         fifo = self.dir / "screen.fifo"
         if not fifo.exists():
             os.mkfifo(fifo)
+        voice = self.start_voice() if self.audio != "none" else None
         cmd = [
             FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostats", "-y",
             "-use_wallclock_as_timestamps", "1",
+            *(["-copyts", "-itsoffset", self.clock()] if voice else []),
             "-f", "rawvideo", "-pix_fmt", "nv12", "-s", f"{width}x{height}", "-framerate", str(FPS),
             "-i", str(fifo),
         ]
-        if self.audio != "none":
+        if voice:
+            cmd += voice[0] + ["-map", "0:v", "-map", "1:a"]
+        elif self.audio != "none":
             cmd += ["-use_wallclock_as_timestamps", "1", "-f", "avfoundation", "-i", f":{self.audio}",
                     "-map", "0:v", "-map", "1:a"]
         cmd += ["-vf", f"fps={FPS}", "-c:v", "h264_videotoolbox", "-b:v", "5M", "-g", str(FPS * CHUNK_SECONDS)]
@@ -655,15 +770,27 @@ class Recorder:
         self.started_at = self.grew_at = now()
         # ffmpeg first: opening the FIFO for writing waits until a reader has it open.
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                     stderr=(self.dir / "ffmpeg.log").open("w"))
+                                     stderr=(self.dir / "ffmpeg.log").open("w"),
+                                     pass_fds=(voice[1],) if voice else ())
+        if voice:
+            os.close(voice[1])
         self.helper = subprocess.Popen(
             [str(SCK_BINARY), "--display", str(self.screen["id"]), "--width", str(width), "--height", str(height),
              "--fps", str(FPS), "--exclude-pid", str(os.getpid()), "--out", str(fifo)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(self.dir / "vmcapture.log").open("w"))
         log("recorder start", rec=self.name, pid=self.proc.pid, helper=self.helper.pid, capture="sck",
-            size=f"{width}x{height}", screen=f"{self.screen['id']}:{self.screen.get('label', '')}", audio=self.audio)
+            size=f"{width}x{height}", screen=f"{self.screen['id']}:{self.screen.get('label', '')}", audio=self.audio,
+            voice_processing=bool(voice))
 
     def alive(self) -> bool:
+        if (self.voice is not None and self.voice.poll() is not None and self.stopped_at is None
+                and self.proc is not None and self.proc.poll() is None):  # (ffmpeg gone first: not vmvoice's fault)
+            # the sound stopped (a device change it could not follow): the watchdog starts a new recorder, which
+            # records the microphone as it is
+            VOICE["failed"] = self.voice_tail() or f"vmvoice exited with {self.voice.returncode}"
+            log("vmvoice ended, recording the microphone as it is from the next recorder", rec=self.name,
+                error=VOICE["failed"])
+            return False
         if self.helper is not None and self.helper.poll() is not None:
             if self.helper.returncode != 0 and not SCK["failed"] and self.stopped_at is None:
                 # cannot capture (e.g. no permission): every later recorder falls back to avfoundation.
@@ -760,9 +887,11 @@ class Recorder:
                 h.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 h.kill()
+        self.stop_voice()  # its sound ends with the picture (ffmpeg does not stop on q while it waits for the pipe)
         p = self.proc
         if not p or p.poll() is not None:
             log("recorder stop: already ended", rec=self.name, exit=p.returncode if p else None)
+            self.stop_voice()
             return
         log("recorder stop requested", rec=self.name, pid=p.pid, chunks=len(self.chunks()))
         try:
@@ -783,6 +912,18 @@ class Recorder:
                     ffmpeg=self.log_tail())
         log("recorder stopped", rec=self.name, pid=p.pid, exit=p.returncode, chunks=len(self.chunks()),
             took=now() - self.stopped_at)
+        self.stop_voice()
+
+    def stop_voice(self) -> None:
+        """End vmvoice: it stops recording, writes the sound it still holds into the pipe (a second or two that
+        ffmpeg has not read yet), and exits; ffmpeg then has the sound up to the end."""
+        v = self.voice
+        if v is not None and v.poll() is None:
+            v.terminate()
+            try:
+                v.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                v.kill()
 
     def log_tail(self) -> str:
         try:
@@ -918,6 +1059,10 @@ class Controller:
             if picked and picked != "none" and picked != rec.audio:
                 self.status = f"Recording with {rec.audio}: {picked} is not connected"
                 log("microphone not connected, using another", picked=picked, using=rec.audio)
+            elif rec.voice_note:
+                self.status = f"Recording {self.screen['label']} · mic: {rec.audio}, without {rec.voice_note}"
+            elif rec.voice:
+                self.status = f"Recording {self.screen['label']} · mic: {rec.audio}, voice processing"
         return self.state()
 
     def stop(self) -> dict:
@@ -1028,6 +1173,22 @@ class Controller:
         with self.lock:
             self.status = (f"Recording {self.screen['label']} · mic: {using}" if self.recording and self.screen
                            else f"Microphone: {using}" if using != "none" else "No microphone: sound is not recorded")
+        return self.state()
+
+    def set_voice(self, on: bool) -> dict:
+        """Voice processing on or off. While recording, the recorder starts anew with it at once."""
+        set_config("voice_processing", bool(on))
+        if on and VOICE_BINARY.exists():
+            VOICE["failed"] = None  # tried again
+        log("action voice processing", on=bool(on), recording=self.recording)
+        with self.lock:
+            switch = self.recording and self.rec and bool(self.rec.voice) != bool(on)
+        if switch:
+            self._replace_recorder("voice processing " + ("on" if on else "off"))
+        problem = voice_problem_for(default_audio_device())
+        with self.lock:
+            self.status = (f"Voice processing on, but {problem}" if on and problem else
+                           "Voice processing on: less noise, an even level" if on else "Voice processing off")
         return self.state()
 
     def _replace_recorder(self, reason: str) -> None:
@@ -1399,6 +1560,8 @@ class Controller:
             "workdir": config_value("workdir"),
             "overlay_note": overlay_note_shown(),
             "audio": default_audio_device(),
+            "voice_processing": voice_processing(),
+            "voice_processing_used": bool(self.recording and self.rec and self.rec.voice),
             "cursor_ring": cursor_ring_shown(),
             "capture": (self.rec.capture if self.rec else "gdigrab" if WINDOWS else
                         ("sck" if CAPTURE == "sck" and SCK["ready"] and not SCK["failed"] else "avfoundation")),
@@ -3455,6 +3618,8 @@ def api_handler(ctl, quit_soon):
                                                        q.get("send", ["0"])[0] == "1"))
                 if u.path == "/mic":
                     return self.reply(ctl.select_mic(q.get("name", [""])[0]))
+                if u.path == "/voice":
+                    return self.reply(ctl.set_voice(q.get("on", ["0"])[0] == "1"))
                 if u.path == "/auto":
                     return self.reply(ctl.set_auto(int(q.get("seconds", ["0"])[0])))
                 if u.path == "/say":
@@ -3498,6 +3663,7 @@ def run_app() -> None:
     leftovers = sorted(p.name for p in RAW.glob("*")) if RAW.exists() else []
     log("app starting", pid=os.getpid(), leftover_raw=",".join(leftovers) or "none")
     threading.Thread(target=ensure_sck, daemon=True, name="vmcapture-build").start()
+    threading.Thread(target=ensure_voice, daemon=True, name="vmvoice-build").start()
     ctl = Controller()  # recovers what an earlier run left in RAW; never wipe it here
 
     def screen_info(s) -> dict:
@@ -4505,6 +4671,12 @@ def run_app() -> None:
 
         def onMic_(self, sender):
             i = int(sender.indexOfSelectedItem())
+            if i >= len(self.mic_items):  # below the microphones: voice processing, on or off
+                on = not voice_processing()
+                log("ui voice processing", on=on)
+                self.mic_key = None  # the menu shows the microphone again, and the new state
+                threading.Thread(target=ctl.set_voice, args=(on,), daemon=True, name="ui:voice").start()
+                return
             if 0 <= i < len(self.mic_items):
                 log("ui microphone", device=self.mic_items[i] or "system default")
                 self.pickMic(self.mic_items[i])
@@ -4542,7 +4714,7 @@ def run_app() -> None:
         @objc.python_method
         def syncMic(self):
             names, picked, system = audio_devices(), str(config_value("audio") or ""), system_audio_device()
-            key = (tuple(names), picked, system)
+            key = (tuple(names), picked, system, voice_processing())
             if key == self.mic_key:
                 return
             self.mic_key = key
@@ -4552,6 +4724,13 @@ def run_app() -> None:
             self.mic_items = [k for k, _ in items]
             self.micpick.removeAllItems()
             self.micpick.addItemsWithTitles_([title for _, title in items])
+            if not WINDOWS:
+                self.micpick.menu().addItem_(K.NSMenuItem.separatorItem())
+                self.micpick.addItemWithTitle_("Voice processing, like calls")  # it sends onMic: like the rest
+                voice = self.micpick.lastItem()
+                voice.setState_(1 if voice_processing() else 0)
+                voice.setToolTip_("Record the microphone as calls do: automatic gain, less noise, no echo of what "
+                                  "your speakers play. Works with the system's input only")
             self.micpick.selectItemAtIndex_(self.mic_items.index(picked) if picked in self.mic_items else 0)
 
         def onRing_(self, sender):
@@ -6427,6 +6606,24 @@ def main(argv: list[str]) -> None:
             if problem:
                 print(f"\n{problem}. Pick another: visual-mode audio <name> (part of a name is enough), "
                       "visual-mode audio default, or visual-mode audio none")
+            return
+        elif cmd == "voice":
+            arg = argv[2] if len(argv) > 2 else ""
+            if arg not in ("", "on", "off"):
+                sys.exit("usage: visual-mode voice [on | off]")
+            if arg:
+                try:  # the widget switches a running recording at once
+                    api("POST", f"/voice?on={int(arg == 'on')}", timeout=20)
+                except Exception:  # noqa: BLE001 - not running: the next recording uses it
+                    set_config("voice_processing", arg == "on")
+            on = voice_processing()
+            print(f"voice processing: {'on' if on else 'off'}" + (
+                " (the microphone is recorded as calls do it: automatic gain, noise suppression, echo cancellation)"
+                if on else ""))
+            using = default_audio_device()
+            if on and using not in ("none", system_audio_device()):
+                print(f"\n{using} is not the system's input: it is recorded as it is. Voice processing needs the "
+                      "system's input (System Settings → Sound → Input, or visual-mode audio default)")
             return
         elif cmd == "ring":
             arg = argv[2] if len(argv) > 2 else ""
