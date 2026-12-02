@@ -35,9 +35,9 @@ Commands:
   visual-mode show [n]         open the window with batch n (default: the latest): what was said, when, and
                            how it was transcribed (also: click a batch in the widget's Log)
   visual-mode voice [on|off]   record the microphone through macOS voice processing, as calls do (automatic
-                           gain, noise suppression, echo cancellation; the system's input only)
+                           gain, noise suppression, echo cancellation; the system's input only); on by default
   visual-mode call [on|off]    record the sound the Mac plays too (the other people in a call), transcribed as
-                           CALL lines next to what you said
+                           CALL lines next to what you said; on by default
   visual-mode video [n]        play the video of batch n (default: the latest), with sound, while it is kept
                            (VISUAL_MODE_VIDEO_HOURS, 24)
   visual-mode retry <n>        process a failed batch again from the raw video it kept
@@ -449,13 +449,15 @@ def ensure_voice() -> None:
 
 
 def voice_processing() -> bool:
-    """Whether the microphone is recorded through voice processing (`visual-mode voice on|off`, the options)."""
-    return bool(config_value("voice_processing", False))
+    """Whether the microphone is recorded through voice processing (`visual-mode voice on|off`, the options).
+    On unless turned off."""
+    return bool(config_value("voice_processing", True))
 
 
 def call_recording() -> bool:
-    """Whether the sound the Mac plays (the others in a call) is recorded too (`visual-mode call on|off`)."""
-    return bool(config_value("call_audio", False)) and not WINDOWS
+    """Whether the sound the Mac plays (the others in a call) is recorded too (`visual-mode call on|off`, the
+    options). On unless turned off."""
+    return bool(config_value("call_audio", True)) and not WINDOWS
 
 
 def call_problem() -> str | None:

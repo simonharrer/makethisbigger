@@ -183,8 +183,8 @@ batch processing, and uncaught errors with tracebacks. When a batch does not arr
 ## Privacy
 
 Everything runs locally; transcription uses a local whisper model, unless you pick OpenAI in the options (then
-the sound of each batch is sent to OpenAI). With "record the call too" on, the other people in a call are
-recorded and transcribed as well: tell them. The video of each batch is kept for
+the sound of each batch is sent to OpenAI). With "record the call too" on (the default), the other people in a call
+are recorded and transcribed as well: tell them, or turn it off (`visual-mode call off`). The video of each batch is kept for
 24 hours with its sound, so that your agent can take a closer look and you can listen again, and is deleted then
 (or when the widget next starts, if it is not running; `VISUAL_MODE_VIDEO_HOURS=0` deletes it right away). The
 widget's local control port only takes commands from its command line, not from web pages. Batch folders in `~/.visual-mode/batches` (frames and

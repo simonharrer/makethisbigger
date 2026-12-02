@@ -2,6 +2,11 @@
 
 What changed for you in each version of /visual. `visual-mode update` brings you the latest.
 
+## 1.11.0 (2026-12-02)
+
+- Voice processing and recording the call are on by default. Turn them off in the options' microphone list, or
+  with `visual-mode voice off` and `visual-mode call off`; tell the people in a call they are recorded.
+
 ## 1.10.0 (2026-12-02)
 
 - Record the call too: the other people in a Zoom, Teams or Meet call (or a video you show) are transcribed as

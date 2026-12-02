@@ -660,3 +660,14 @@ def test_the_version_has_a_changelog_entry_and_the_page_builds(tmp_path):
                    capture_output=True)
     page = (tmp_path / "changelog/index.html").read_text()
     assert f'id="v{version.replace(".", "-")}"' in page and "<code>visual-mode call on</code>" in page
+
+
+def test_voice_processing_and_the_call_are_on_by_default(monkeypatch):
+    monkeypatch.setattr(vm, "WINDOWS", False)
+    config = json.loads(vm.CONFIG.read_text()) if vm.CONFIG.exists() else {}
+    for key in ("voice_processing", "call_audio"):
+        config.pop(key, None)
+    vm.CONFIG.write_text(json.dumps(config))
+    assert vm.voice_processing() and vm.call_recording()
+    vm.set_config("call_audio", False)  # turned off: stays off
+    assert not vm.call_recording()
