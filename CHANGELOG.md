@@ -2,6 +2,14 @@
 
 What changed for you in each version of /visual. `visual-mode update` brings you the latest.
 
+## 1.12.0 (2026-12-02)
+
+- The widget's Log shows what became of each batch: being implemented, done, or a question in the terminal,
+  with a button that opens its pull request (also in the batch's window). The agent reports it with
+  `visual-mode outcome`.
+- A screen is always selected: when the selected display is unplugged, another one is (a recording of the one
+  that went away pauses). "No screen" is gone; pause with Record/Pause instead.
+
 ## 1.11.2 (2026-12-02)
 
 - Voice processing and recording the call are checkboxes under Microphone in the options, so you see whether

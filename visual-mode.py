@@ -22,8 +22,8 @@ Commands:
   visual-mode pause|resume     aliases for stop|start
   visual-mode discard          throw away everything recorded but not sent
   visual-mode screens          list displays (* = selected)
-  visual-mode screen <n|name>  record that display (switches immediately when recording)
-  visual-mode screen none      no screen: recording disabled (pauses a running recording)
+  visual-mode screen <n|name>  record that display (switches immediately when recording); one is always
+                           selected: when it is unplugged, another is (a recording of it pauses)
   visual-mode send             cut the current batch and send it to the agent (the Implement button)
   visual-mode send --clipboard  send it, and once processed put it on the clipboard instead of handing it to the
                            agent: one image with the numbered frames and the timeline as text, to paste into a
@@ -71,6 +71,9 @@ Commands:
   visual-mode options          open the options window (microphone, auto-send, transcription, shortcuts, …)
   visual-mode auto <sec|off>   send automatically every <sec> seconds
   visual-mode say <text>       show a message from the agent in the widget
+  visual-mode outcome <n> working|done|question|failed [--pr <link>] [text]   what became of batch n: shown on
+                           its row in the widget's log (with a button that opens the pull request) and in its
+                           batch window
   visual-mode status           JSON status
   visual-mode watch [--once | --follow]   print one line per ready batch, for the agent to follow; --once
                            ends after the next batch or error (for agents that cannot follow a running
@@ -1239,28 +1242,41 @@ class Controller:
             self.status = "Unsent content discarded"
         return self.state()
 
-    def update_screens(self, screens: list[dict]) -> None:
-        """Called by the UI with the current display list; keeps the selection valid."""
+    def update_screens(self, screens: list[dict], prefer=None) -> None:
+        """Called by the UI with the current display list; keeps a screen selected whenever there is one. When
+        the selected display goes away, another is picked: prefer (the widget's display), else the first. A
+        recording of the display that went away pauses: another display is never recorded without a click."""
         with self.lock:
             self.screens = screens
-            if self.screen:  # selected display unplugged -> no screen (never silently record another)
-                self.screen = next((s for s in screens if s["id"] == self.screen["id"]), None)
+            old = self.screen
+            self.screen = next((s for s in screens if old and s["id"] == old["id"]), None)
+            if self.screen or not screens:
+                return
+            self.screen = next((s for s in screens if s["id"] == prefer), screens[0])
+            if not old:  # nothing was selected yet (starting): no fuss
+                return
+            self.flash_until = now() + 2.0  # "This screen will be recorded" on the new one
+            paused = self.recording
+            self.status = (f"{old['label']} is gone · recording paused · {self.screen['label']} selected" if paused
+                           else f"{old['label']} is gone · will record {self.screen['label']}")
+        log("screen gone, another selected", gone=old["label"], selected=self.screen["label"], paused=paused)
+        if paused:
+            threading.Thread(target=self._pause_for_gone_screen, args=(self.status,), daemon=True,
+                             name="screen gone").start()
+
+    def _pause_for_gone_screen(self, status: str) -> None:
+        self.stop()
+        with self.lock:
+            self.status = status
 
     def select_screen(self, which: str | int) -> dict:
-        """Select by list position (1-based), display id, or (part of) the name; "none" = no screen."""
+        """Select by list position (1-based), display id, or (part of) the name. A screen is always selected:
+        there is no "none" (pause with stop instead)."""
         w = str(which).strip()
         log("action select screen", which=w, recording=self.recording)
         if w.lower() in ("none", "0", "off", "no", "-"):
-            if self.recording:
-                self.stop()
-            with self.lock:
-                self.screen = None
-                self.status = "No screen selected · recording disabled"
-            try:
-                (HOME / "state.json").write_text(json.dumps({"screen_id": None}))
-            except OSError:
-                pass
-            return self.state()
+            return {"ok": False, "error": "a screen is always selected: pick one, or pause with visual-mode stop",
+                    "screens": [s["label"] for s in self.screens]}
         with self.lock:
             scr = None
             if w.isdigit() and 1 <= int(w) <= len(self.screens):
@@ -1538,6 +1554,27 @@ class Controller:
         return {"ok": True, "batch": no}
 
     # -- sampling (called from the UI thread at ~30 Hz) ------------------------------------
+
+    def set_outcome(self, no: int, state: str, text: str = "", pr: str = "") -> dict:
+        """The agent reports what became of batch no (`visual-mode outcome`): kept in the batch folder, shown on
+        its log row (with its pull request) and as the agent's message."""
+        try:
+            o = make_outcome(state, text, pr)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        d = batch_dir(no)
+        with self.lock:
+            entries = [h for h in self.history if h["batch"] == no]
+            if not d and not entries:
+                return {"ok": False, "error": f"there is no batch {no}"}
+            for h in entries:
+                h["outcome"] = o
+            self.claude_msg = f"Batch {no}: {outcome_label(o)}"
+            self.claude_msg_at = now()
+        if d:
+            (d / "outcome.json").write_text(json.dumps(o, ensure_ascii=False))
+        log("batch outcome", batch=no, state=state, pr=o["pr"] or "-")
+        return {"ok": True, "batch": no, "outcome": o}
 
     def sample(self, t, x, y, buttons, in_widget, app) -> None:
         if not self.recording:
@@ -3609,7 +3646,8 @@ def run_app_tk(plat) -> None:
 
     def on_screen(_):
         i = screen_box.current()
-        act(ctl.select_screen, "none" if i <= 0 else str(i))
+        if i >= 0:
+            act(ctl.select_screen, str(i + 1))
 
     def on_auto(_):
         act(ctl.set_auto, AUTO_STEPS[max(auto_box.current(), 0)])
@@ -3634,6 +3672,8 @@ def run_app_tk(plat) -> None:
     history = [text(root, 9, dim, text="") for _ in range(4)]
     for h in history:
         h.pack(fill="x")
+        h.pr = ""  # the row's pull request: a click opens it
+        h.bind("<Button-1>", lambda _e, h=h: h.pr and plat.open(h.pr))
     foot = tk.Frame(root, bg=bg)
     foot.pack(fill="x", pady=(8, 0))
     build = text(foot, 8, dim, text=BUILD + " · experimental on Windows", cursor="hand2")
@@ -3654,15 +3694,12 @@ def run_app_tk(plat) -> None:
         sys.exit(1)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-    ctl.update_screens(plat.screens())
-    start_id = ctl.screens[0]["id"] if ctl.screens else None
+    ctl.update_screens(plat.screens())  # selects the first
     try:  # the last picked screen, if it is still there
-        saved = json.loads((HOME / "state.json").read_text())
-        if "screen_id" in saved and (saved["screen_id"] is None or any(x["id"] == saved["screen_id"] for x in ctl.screens)):
-            start_id = saved["screen_id"]
-    except (OSError, ValueError):
+        saved = json.loads((HOME / "state.json").read_text()).get("screen_id")
+        ctl.screen = next((x for x in ctl.screens if x["id"] == saved), ctl.screen)
+    except (OSError, ValueError, AttributeError):
         pass
-    ctl.screen = next((x for x in ctl.screens if x["id"] == start_id), None)
     root.update_idletasks()
     plat.keep_out_of_captures(root)
     ticks = {"n": 0, "error_at": 0.0}
@@ -3682,9 +3719,9 @@ def run_app_tk(plat) -> None:
         labels = [x["label"] for x in ctl.screens]
         if labels != lists["screens"]:
             lists["screens"] = labels
-            screen_box["values"] = ["No display"] + [f"{x['label']} ({x['size']})" for x in ctl.screens]
-        chosen = next((i for i, x in enumerate(ctl.screens, 1) if ctl.screen and x["id"] == ctl.screen["id"]), 0)
-        if screen_box.current() != chosen:
+            screen_box["values"] = [f"{x['label']} ({x['size']})" for x in ctl.screens]
+        chosen = next((i for i, x in enumerate(ctl.screens) if ctl.screen and x["id"] == ctl.screen["id"]), -1)
+        if chosen >= 0 and screen_box.current() != chosen:
             screen_box.current(chosen)
         want = AUTO_STEPS.index(ctl.auto) if ctl.auto in AUTO_STEPS else 0
         if auto_box.current() != want:
@@ -3712,13 +3749,17 @@ def run_app_tk(plat) -> None:
         shown = list(ctl.history)[:4]
         for i, line in enumerate(history):
             if i >= len(shown):
-                line.config(text="Nothing sent yet" if i == 0 else "")
+                line.pr = ""
+                line.config(text="Nothing sent yet" if i == 0 else "", cursor="")
                 continue
             h, st = shown[i], shown[i]["state"]
-            what = (st[2:].replace("Claude · ", "").replace("agent · ", "") if st.startswith("→") else
+            what = (outcome_label(h["outcome"]) if h.get("outcome") and st.startswith("→") else
+                    st[2:].replace("Claude · ", "").replace("agent · ", "") if st.startswith("→") else
                     "processing…" if st.startswith("processing") else
                     "skipped, nothing said" if st.startswith("skipped") else "failed")
-            line.config(text=f"{fmt_ago(h['sent_at'])}   #{h['batch']}   {fmt_dur(h['seconds'])}   {what}")
+            line.pr = (h.get("outcome") or {}).get("pr", "")
+            line.config(text=f"{fmt_ago(h['sent_at'])}   #{h['batch']}   {fmt_dur(h['seconds'])}   {what}"
+                        + ("  ↗" if line.pr else ""), cursor="hand2" if line.pr else "")
 
     def tick():
         t = now()
@@ -3826,6 +3867,9 @@ def api_handler(ctl, quit_soon):
                     return self.reply(ctl.set_call(q.get("on", ["0"])[0] == "1"))
                 if u.path == "/auto":
                     return self.reply(ctl.set_auto(int(q.get("seconds", ["0"])[0])))
+                if u.path == "/outcome":
+                    return self.reply(ctl.set_outcome(int(q.get("batch", ["0"])[0]), q.get("state", [""])[0],
+                                                       body, q.get("pr", [""])[0]))
                 if u.path == "/say":
                     ctl.claude_msg = body.strip()
                     ctl.claude_msg_at = now()
@@ -4342,6 +4386,13 @@ def run_app() -> None:
                 hit.setToolTip_("Show this batch: what was said")
                 v.addSubview_(hit)
                 self.hist_hits.append(hit)
+            self.hist_prs = []  # on a row whose batch became a pull request: opens it
+            for i in range(4):
+                b = icon_button(R(W - 30, 225 + 17 * i, 20, 15), "arrow.up.right.square", 11,
+                                K.NSColor.linkColor(), "onHistPR:", "Open the pull request")
+                b.setTag_(i)
+                b.setHidden_(True)
+                self.hist_prs.append(b)
 
             # footer: build + quit
             self.build_lbl = VisualModeButton.alloc().initWithFrame_(R(12, H - 23, W - 60 - 104, 14))
@@ -4748,25 +4799,22 @@ def run_app() -> None:
                 ctl.set_auto(self.auto_steps[i])
 
         def onScreenButton_(self, sender):
-            """The display button's menu: every display, and "No screen"; the recorded one has a check mark."""
+            """The display button's menu: every display; the recorded one has a check mark."""
             menu = K.NSMenu.alloc().init()
             menu.setAutoenablesItems_(False)
             current = ctl.screen["label"] if ctl.screen else None
-            for pos, title in [(i, s["label"]) for i, s in enumerate(ctl.screens, 1)] + [(0, "No screen")]:
-                if pos == 0:
-                    menu.addItem_(K.NSMenuItem.separatorItem())
+            for pos, title in [(i, s["label"]) for i, s in enumerate(ctl.screens, 1)]:
                 it = menu.addItemWithTitle_action_keyEquivalent_(title, "onScreen:", "")
                 it.setTarget_(self)
                 it.setTag_(pos)
-                it.setState_(K.NSControlStateValueOn if title == current or (pos == 0 and not current)
-                             else K.NSControlStateValueOff)
+                it.setState_(K.NSControlStateValueOn if title == current else K.NSControlStateValueOff)
             log("ui click: screen button", screens=len(ctl.screens))
             menu.popUpMenuPositioningItem_atLocation_inView_(None, K.NSMakePoint(0, -4), sender)
 
         def onScreen_(self, sender):
-            pos = int(sender.tag())  # 0 = "No screen"
-            log("ui screen", pick=pos or "none")
-            threading.Thread(target=ctl.select_screen, args=(pos or "none",), daemon=True).start()
+            pos = int(sender.tag())
+            log("ui screen", pick=pos)
+            threading.Thread(target=ctl.select_screen, args=(pos,), daemon=True).start()
 
         def onQuit_(self, sender):
             log("ui click: quit", unsent=ctl.has_unsent())
@@ -4826,14 +4874,19 @@ def run_app() -> None:
             top += 21
             for view in [self.claude_icon, self.msg, *self.hist_icons, *self.hist, *self.hist_hits]:
                 view.setHidden_(not shown)
+            for b in self.hist_prs:  # shown again by the refresh, on rows with a pull request
+                b.setHidden_(True)
+            self.hist_cache = {k: v for k, v in self.hist_cache.items() if k[1] != "pr"}
             if shown:
                 self.claude_icon.setFrame_(R(11, top, 16, 15))
                 self.msg.setFrame_(R(30, top, W - 42, 15))
                 top += 21
-                for i, (ic, lab, hit) in enumerate(zip(self.hist_icons, self.hist, self.hist_hits)):
+                for i, (ic, lab, hit, pr) in enumerate(zip(self.hist_icons, self.hist, self.hist_hits,
+                                                           self.hist_prs)):
                     ic.setFrame_(R(11, top + 17 * i, 15, 15))
                     lab.setFrame_(R(30, top + 17 * i, W - 42, 15))
                     hit.setFrame_(R(8, top + 17 * i, W - 16, 17))
+                    pr.setFrame_(R(W - 30, top + 17 * i, 20, 15))
                 top += 4 * 17
             top += 4
             self.build_lbl.setFrame_(R(12, top, W - 60 - 104, 14))
@@ -5026,6 +5079,14 @@ def run_app() -> None:
                 log("ui click: batch", batch=hist[i]["batch"])
                 self.showBatch(hist[i]["batch"])
 
+        def onHistPR_(self, sender):
+            hist = list(ctl.history)[:4]
+            i = int(sender.tag())
+            url = (hist[i].get("outcome") or {}).get("pr") if i < len(hist) else None
+            if url:
+                log("ui click: pull request", batch=hist[i]["batch"], url=url)
+                subprocess.Popen(["open", url])
+
         @objc.python_method
         def showBatch(self, no):
             if getattr(self, "batchwin", None) is None:
@@ -5105,7 +5166,11 @@ def run_app() -> None:
             except OSError:
                 mtime = None
             shots = bool(config_value("batch_screenshots", False))
-            key = (no, mtime, state, self.batch_error, shots)
+            try:
+                outcome_at = (d / "outcome.json").stat().st_mtime if d else None
+            except OSError:
+                outcome_at = None
+            key = (no, mtime, state, self.batch_error, shots, outcome_at)
             if key == self.batch_key:
                 return
             self.batch_key = key
@@ -5133,6 +5198,20 @@ def run_app() -> None:
                 if note:
                     add(note + "\n\n", K.NSFont.boldSystemFontOfSize_(13),
                         K.NSColor.systemRedColor() if note == self.batch_error else label)
+            o = info["outcome"]
+            if o:  # what the agent made of the batch, and its pull request
+                head = {"working": "Being implemented", "done": "Implemented", "question": "A question in the terminal",
+                        "failed": "Not implemented"}[o["state"]]
+                add(head + (f": {o['text']}" if o.get("text") else "") + "\n", K.NSFont.boldSystemFontOfSize_(13),
+                    K.NSColor.systemRedColor() if o["state"] == "failed" else label)
+                link = K.NSURL.URLWithString_(o["pr"]) if o.get("pr") else None
+                if link is not None:
+                    pr = K.NSMutableAttributedString.alloc().initWithString_attributes_(
+                        f"{pr_label(o['pr']).replace('PR', 'Pull request')} ↗", {K.NSFontAttributeName: body,
+                                                                                K.NSLinkAttributeName: link})
+                    out.appendAttributedString_(pr)
+                    add("  " + o["pr"] + "\n", small, dim)
+                add("\n", small, dim)
             if info["model"]:
                 add(info["model"] + "\n", K.NSFont.boldSystemFontOfSize_(12), label)
             for line in info["head"]:
@@ -5419,7 +5498,8 @@ def run_app() -> None:
             f = self.panel.frame()
             ctl.widget_frame = (f.origin.x, f.origin.y, f.size.width, f.size.height)
             if self.n % 30 == 0:
-                ctl.update_screens(all_screens())
+                ctl.update_screens(all_screens(), prefer=screen_info(self.panel.screen())["id"]
+                                   if self.panel.screen() else None)
                 lap("screens")
             loc = K.NSEvent.mouseLocation()
             inw = K.NSPointInRect(loc, f) and self.panel.isVisible()
@@ -5578,7 +5658,14 @@ def run_app() -> None:
             put(self.msg, "tip", ctl.claude_msg, self.msg.setToolTip_)
 
             hist = list(ctl.history)[:4]
-            for i, (ic, lab) in enumerate(zip(self.hist_icons, self.hist)):
+            rows_shown = bool(config_value("history", False))
+            for i, (ic, lab, prb) in enumerate(zip(self.hist_icons, self.hist, self.hist_prs)):
+                pr = (hist[i].get("outcome") or {}).get("pr", "") if i < len(hist) else ""
+                if self.hist_cache.get((i, "pr")) != (pr, rows_shown):  # room for the button on the row
+                    self.hist_cache[(i, "pr")] = (pr, rows_shown)
+                    prb.setHidden_(not (pr and rows_shown))
+                    prb.setToolTip_(f"Open {pr_label(pr)}: {pr}" if pr else "")
+                    lab.setFrameSize_(K.NSMakeSize(self.W - (64 if pr else 42), 15))
                 if i >= len(hist):
                     ic.setHidden_(True)
                     self.hist_cache.pop((i, "text"), None)
@@ -5587,7 +5674,16 @@ def run_app() -> None:
                     continue
                 h = hist[i]
                 st = h["state"]
-                if st.startswith("→"):
+                o = h.get("outcome")
+                if o and st.startswith("→"):  # what the agent made of it, once it said so
+                    sym, tint = {"working": ("hammer", K.NSColor.secondaryLabelColor()),
+                                 "done": ("arrow.triangle.pull" if o.get("pr") else "checkmark.seal.fill",
+                                          K.NSColor.systemGreenColor()),
+                                 "question": ("questionmark.bubble.fill", K.NSColor.systemOrangeColor()),
+                                 "failed": ("xmark.octagon.fill", K.NSColor.systemRedColor())}[o["state"]]
+                    what = outcome_label(o)
+                    sym += f"|{o['state']}"  # the cache key: the same symbol can come in two colours
+                elif st.startswith("→"):
                     sym, tint, what = "checkmark.circle.fill", K.NSColor.systemGreenColor(), st[2:].replace("Claude · ", "").replace("agent · ", "")
                 elif st.startswith("processing"):
                     sym, tint, what = "clock", K.NSColor.secondaryLabelColor(), "processing…"
@@ -5604,7 +5700,7 @@ def run_app() -> None:
                 # caches live on self: AppKit's own views do not take Python attributes
                 if self.hist_cache.get((i, "sym")) != sym:  # building symbol images on every refresh is slow
                     self.hist_cache[(i, "sym")] = sym
-                    ic.setImage_(symbol(sym, 11))
+                    ic.setImage_(symbol(sym.split("|")[0], 11))
                     ic.setContentTintColor_(tint)
                 # columns on tab stops: when (right-aligned), batch number, length, outcome
                 if not hasattr(self, "hist_style"):
@@ -5663,18 +5759,15 @@ def run_app() -> None:
     main_menu.addItem_(edit_item)
     app.setMainMenu_(main_menu)
     ui = VisualModeUI.alloc().init().build()
-    ctl.update_screens(all_screens())
     start_id = screen_info(ui.panel.screen() or K.NSScreen.mainScreen())["id"]
+    ctl.update_screens(all_screens(), prefer=start_id)
     try:  # remember the last picked screen across restarts (if still connected)
-        st = json.loads((HOME / "state.json").read_text())
-        saved = st.get("screen_id")
-        if "screen_id" in st and saved is None:
-            start_id = None
-        elif any(x["id"] == saved for x in ctl.screens):
+        saved = json.loads((HOME / "state.json").read_text()).get("screen_id")
+        if any(x["id"] == saved for x in ctl.screens):
             start_id = saved
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         pass
-    ctl.screen = next((x for x in ctl.screens if x["id"] == start_id), None)
+    ctl.screen = next((x for x in ctl.screens if x["id"] == start_id), ctl.screen)  # always one, if any
     timer = K.NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(1 / 30, ui, "tick:", None, True)
     K.NSRunLoop.currentRunLoop().addTimer_forMode_(timer, K.NSRunLoopCommonModes)
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -6435,12 +6528,54 @@ def open_files(paths: list[Path]) -> None:
         subprocess.Popen(["open", *map(str, paths)])
 
 
+OUTCOMES = ("working", "done", "question", "failed")
+
+
+def make_outcome(state: str, text: str = "", pr: str = "") -> dict:
+    """What the agent made of a batch (`visual-mode outcome`): {"state", "text", "pr", "at"}. A pull request's
+    link in the text counts as --pr. Raises ValueError for an unknown state or a PR that is not a web link."""
+    if state not in OUTCOMES:
+        raise ValueError(f"the outcome is one of: {', '.join(OUTCOMES)}")
+    text = " ".join(text.split())
+    if not pr:
+        m = re.search(r"https?://\S+/pull/\d+", text)
+        if m:
+            pr = m.group(0)
+            text = " ".join(text.replace(pr, "").split()).strip(" ·:-—()")
+    if pr and not re.fullmatch(r"https?://[^\s\"'<>]+", pr):
+        raise ValueError("--pr takes the pull request's link (https://…)")
+    return {"state": state, "text": text[:300], "pr": pr, "at": now()}
+
+
+def pr_label(url: str) -> str:
+    m = re.search(r"/pull/(\d+)", url or "")
+    return f"PR #{m.group(1)}" if m else "PR"
+
+
+def outcome_label(o: dict) -> str:
+    """The outcome in a few words, for the widget's log row and message: "PR #123 · Header aligned"."""
+    head = {"working": "implementing…", "done": "done", "question": "question in the terminal",
+            "failed": "not done"}[o["state"]]
+    if o.get("pr"):
+        head = pr_label(o["pr"]) if o["state"] == "done" else f"{head} · {pr_label(o['pr'])}"
+    return f"{head} · {o['text']}" if o.get("text") else head
+
+
+def read_outcome(d: Path | None) -> dict | None:
+    try:
+        o = json.loads((d / "outcome.json").read_text()) if d else None
+    except (OSError, ValueError):
+        return None
+    return o if isinstance(o, dict) and o.get("state") in OUTCOMES else None
+
+
 def batch_summary(no: int, state: str = "") -> dict:
     """What the widget's batch window shows: {"head": [lines], "speech": [(m:ss, text)], "note": str,
-    "dir": Path | None, "timeline": bool, "again": bool (can be transcribed again)}."""
+    "dir": Path | None, "timeline": bool, "again": bool (can be transcribed again), "outcome": what the agent
+    made of it (make_outcome) or None}."""
     d = batch_dir(no)
     out = {"head": [], "speech": [], "items": [], "note": "", "model": "", "dir": d, "timeline": False,
-           "again": False}
+           "again": False, "outcome": read_outcome(d)}
     bj = d / "batch.json" if d else None
     if not bj or not bj.exists():
         out["note"] = ("Processing…" if state.startswith(("processing", "transcribing")) else
@@ -6891,6 +7026,19 @@ def main(argv: list[str]) -> None:
             r = api("POST", f"/auto?seconds={0 if arg == 'off' else int(arg)}")
         elif cmd == "say":
             r = api("POST", "/say", " ".join(argv[2:]))
+        elif cmd == "outcome":
+            rest, pr = argv[2:], ""
+            if "--pr" in rest:
+                i = rest.index("--pr")
+                pr = rest[i + 1] if i + 1 < len(rest) else ""
+                rest = rest[:i] + rest[i + 2:]
+            if len(rest) < 2 or not rest[0].isdigit() or rest[1] not in OUTCOMES:
+                sys.exit("usage: visual-mode outcome <batch number> working|done|question|failed "
+                         "[--pr <link>] [what changed]")
+            r = api("POST", f"/outcome?batch={int(rest[0])}&state={rest[1]}&pr={urllib.parse.quote(pr, safe='')}",
+                    " ".join(rest[2:]))
+            if not r.get("ok"):
+                sys.exit(f"visual-mode outcome: {r.get('error')}")
         elif cmd == "screens":
             r = api("GET", "/screens")
             print(f"{'*' if not any(x['selected'] for x in r['screens']) else ' '} 0: none (recording off)")

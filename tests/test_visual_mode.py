@@ -216,6 +216,67 @@ def test_batch_summary():
     assert "Recorded: 0:30" in s["head"]
 
 
+def test_an_outcome_with_its_pull_request():
+    o = vm.make_outcome("done", "Header aligned https://github.com/acme/shop/pull/123")
+    assert o["pr"] == "https://github.com/acme/shop/pull/123" and o["text"] == "Header aligned"
+    assert vm.outcome_label(o) == "PR #123 · Header aligned"
+    assert vm.outcome_label(vm.make_outcome("working", "reading")) == "implementing… · reading"
+    assert vm.outcome_label(vm.make_outcome("failed")) == "not done"
+    with pytest.raises(ValueError):
+        vm.make_outcome("finished")
+    with pytest.raises(ValueError):
+        vm.make_outcome("done", pr="javascript:alert(1)")
+
+
+def test_an_outcome_shows_on_the_row_and_in_the_batch_window():
+    d = vm.BATCHES / "0008-20270115-110000"
+    d.mkdir(parents=True)
+    ctl = Widget()
+    ctl.lock, ctl.history = vm.threading.RLock(), vm.deque([{"batch": 8, "state": "→ agent · 2 screenshots"}])
+    r = vm.Controller.set_outcome(ctl, 8, "done", "Button bigger", "https://github.com/acme/shop/pull/9")
+    assert r["ok"] and ctl.history[0]["outcome"]["pr"].endswith("/pull/9")
+    assert ctl.claude_msg == "Batch 8: PR #9 · Button bigger"
+    assert vm.batch_summary(8)["outcome"]["text"] == "Button bigger"
+    assert not vm.Controller.set_outcome(ctl, 998, "done")["ok"]
+
+
+SCREENS = [{"id": 1, "label": "Built-in"}, {"id": 2, "label": "LG"}, {"id": 3, "label": "Dell"}]
+
+
+def a_screen_controller(selected, recording=False):
+    ctl = Widget()
+    ctl.lock, ctl.screens, ctl.screen, ctl.recording, ctl.status = vm.threading.RLock(), SCREENS, selected, recording, ""
+    ctl.flash_until, ctl.paused = 0.0, []
+    ctl._pause_for_gone_screen = lambda status: ctl.paused.append(status)
+    return ctl
+
+
+def test_a_screen_is_selected_from_the_start():
+    ctl = a_screen_controller(None)
+    vm.Controller.update_screens(ctl, SCREENS, prefer=2)
+    assert ctl.screen["id"] == 2
+
+
+def test_an_unplugged_screen_is_replaced_by_the_widgets():
+    ctl = a_screen_controller(SCREENS[1])
+    vm.Controller.update_screens(ctl, [SCREENS[0], SCREENS[2]], prefer=3)
+    assert ctl.screen["id"] == 3 and ctl.flash_until > 0 and not ctl.paused
+    vm.Controller.update_screens(ctl, [SCREENS[0]], prefer=None)
+    assert ctl.screen["id"] == 1
+
+
+def test_a_recording_of_an_unplugged_screen_pauses():
+    ctl = a_screen_controller(SCREENS[1], recording=True)
+    vm.Controller.update_screens(ctl, [SCREENS[0]])
+    vm.time.sleep(0.1)
+    assert ctl.screen["id"] == 1 and ctl.paused and "recording paused" in ctl.paused[0]
+
+
+def test_no_screen_cannot_be_picked():
+    ctl = a_screen_controller(SCREENS[0])
+    assert not vm.Controller.select_screen(ctl, "none")["ok"] and ctl.screen["id"] == 1
+
+
 def test_batch_summary_of_a_missing_batch():
     assert vm.batch_summary(999, "processing")["note"] == "Processing…"
     assert vm.batch_summary(999)["note"] == "This batch is gone (deleted)"

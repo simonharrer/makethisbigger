@@ -114,7 +114,7 @@ example the terminal (System Settings, Privacy & Security). The widget shows a b
 In the widget you also pick where the agent puts its changes (a new pull request per batch, the default; commits
 on main; one branch or pull request; or no instructions at all) and, with the display button next to the gear, the display that is recorded. **Discard** throws away
 what was recorded but not sent yet. The display that is recorded has a frame around it, grey when ready, red
-while recording and orange while paused with something not sent yet. **Log** unfolds the agent's latest message and the last batches you sent; click a batch to read what was said, with its
+while recording and orange while paused with something not sent yet. **Log** unfolds the agent's latest message and the last batches you sent, each with what the agent made of it (implementing, done, a question) and a button that opens its pull request; click a batch to read what was said, with its
 screenshots if you like and the model that transcribed it (or `visual-mode show <n>`), to play its video with sound
 (`visual-mode video <n>`, for 24 hours), and to transcribe it again.
 The gear opens the options: the microphone (with voice processing as in calls: less noise, an even level; and

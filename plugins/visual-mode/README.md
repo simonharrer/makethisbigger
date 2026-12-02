@@ -48,7 +48,7 @@ The app your terminal runs in needs **Screen Recording** and **Microphone** perm
   kept with its sound for 24 hours (configurable, or off), then deleted.
 - **What Claude reads goes to Anthropic**, like any file Claude reads: the transcript and the frames of each batch,
   which show whatever was on the recorded screen.
-- **What Claude runs**, as the skill tells it: `visual-mode` commands (`launch`, `say`, `status`, `frames`, …),
+- **What Claude runs**, as the skill tells it: `visual-mode` commands (`launch`, `say`, `outcome`, `status`, `frames`, …),
   your project's tests, and `git`. Depending on the Deliver mode you pick in the widget, Claude commits, pushes to
   your repository's remote and opens pull requests with `gh`, with before/after screenshots cropped to the part
   of the UI that changed, stored on a `pr-screenshots` branch of your repository. With **No branch instructions**,

@@ -12,9 +12,9 @@ shortcuts, the skill, configuration, how recording works, Windows, installing by
 | **Implement** | Cut the current batch and hand it to your agent, which implements it (`visual-mode send`) |
 | **Discard** | Throw away what was recorded but not sent yet; it never reaches the agent |
 | Deliver picker | Where the agent puts each batch's changes: a new pull request per batch from main, commits on main, one branch / pull request (asks for its name or #number), or no branch instructions (the batch says nothing about branches, commits or pull requests) |
-| Display button | Left of the gear: its menu picks the recorded display, or "No screen" to disable recording (the button turns orange then); remembered across restarts |
+| Display button | Left of the gear: its menu picks the recorded display; one is always picked, and when it is unplugged, another is (a recording of it pauses); remembered across restarts |
 | Gear button | Opens the options window (below) |
-| Log | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent. Click a batch to see it in a window: which model transcribed it, when it was recorded, and what was said, sentence by sentence; **Screenshots** adds the frames to each sentence (where you pointed or clicked, what the screen did; a picture's line opens the whole screen); with Show in Finder, Open timeline, **Play video** (the batch's video with its sound, while it is kept: `visual-mode video <n>`) and Transcribe again (`visual-mode show <n>`) |
+| Log | Folded away; click the heading to show (and again to hide) the agent's latest message (✨, with how long ago it came: "1 min ago") and the last 4 batches: how long ago ("just now", "3 min ago", in whole minutes), number, length, and whether they reached the agent, then what the agent made of them (implementing, done, a question, not done: `visual-mode outcome`), with a button that opens the batch's pull request. Click a batch to see it in a window: which model transcribed it, when it was recorded, and what was said, sentence by sentence; **Screenshots** adds the frames to each sentence (where you pointed or clicked, what the screen did; a picture's line opens the whole screen); with Show in Finder, Open timeline, **Play video** (the batch's video with its sound, while it is kept: `visual-mode video <n>`) and Transcribe again (`visual-mode show <n>`) |
 | Banner | Appears while Screen Recording or Microphone permission is missing, the microphone picked is not connected (it says what records instead; **Choose…** offers the inputs connected now), the last batch's voice was very quiet on the microphone still in use (**Settings** opens Sound, with the input volume; it goes when a batch is loud enough), the capture falls back, OpenAI is picked but refused (no credits left, or the key is not valid), or the agent skill is missing or outdated, or a newer visual-mode is out; its button opens Settings or the options, offers the microphones, updates the skill, or updates visual-mode (`visual-mode update`) |
 | Status, right of "Log" | What the tool is doing (sending, processing) and errors; shown folded too |
 | Small arrow under the name | Compact mode: the widget shrinks to the timer and the three buttons; the arrow brings the rest back |
@@ -82,7 +82,7 @@ visual-mode deliver [pr|main|branch <name or #PR>|none]  where the agent puts ea
 visual-mode discard                 throw away unsent content
 visual-mode auto <seconds|off>      periodic sending
 visual-mode screens                 list displays (* = selected)
-visual-mode screen <n|name|none>    pick the recorded display (none = recording disabled)
+visual-mode screen <n|name>         pick the recorded display (one is always picked)
 visual-mode note [on|off|toggle]    show or hide the note on the recorded screen (the frame stays)
 visual-mode ring [on|off|toggle]    show a ring around the mouse cursor on screen (red while recording, orange while paused, else grey)
 visual-mode compact [on|off|toggle] make the widget small: only the timer and the three buttons
@@ -90,6 +90,8 @@ visual-mode shortcut [record|send|copy <keys|off>]  system-wide shortcuts for re
                                 send to clipboard, e.g. visual-mode shortcut record ctrl+alt+r
 visual-mode workdir [path]          the repository whose pull requests and branches the Deliver dialog suggests
 visual-mode say "<text>"            show a message in the widget (used by the agent)
+visual-mode outcome <n> working|done|question|failed [--pr <link>] [text]
+                                    what became of batch n (used by the agent): on its log row and in its window
 visual-mode status                  JSON state, including unsent time and history
 visual-mode watch [--once | --follow]  one line per ready batch, for the agent to follow; --once ends after
                                 the next batch (for agents that cannot follow a running command); --follow

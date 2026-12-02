@@ -97,7 +97,7 @@ visual-mode launch            # start the widget in the background (idempotent)
 visual-mode start | stop      # recording on/off (also the record/pause button); stop = pause,
                           #   unsent content is kept until sent or discarded
 visual-mode discard           # throw away everything recorded but not sent (also the Discard button)
-visual-mode screens | screen <n|name>   # list / pick the recorded display
+visual-mode screens | screen <n|name>   # list / pick the recorded display (one is always picked)
 visual-mode send              # cut and send the current batch now
 visual-mode retry <n>         # process a failed batch again from the raw video it kept
 visual-mode retranscribe <n> [mac | whisper | openai] [--send]  # transcribe a batch again from its kept video
@@ -127,6 +127,9 @@ visual-mode send --clipboard  # for the user, not for you: the batch goes to the
 visual-mode copy [n]          # put batch n (default: latest) on the clipboard the same way
 visual-mode say "text"        # show a short status line from you in the widget (under "Log",
                           #   which the user may keep folded: say it in chat too)
+visual-mode outcome <n> working|done|question|failed [--pr <link>] ["what changed"]
+                          # what became of batch n: shown on its row in the widget's log, with a
+                          #   button that opens the pull request, and as your status line
 visual-mode watch [--once | --follow]  # one line per ready batch or error; --once ends after the next one;
                           #   --follow never ends on its own (the plugin's monitor runs it)
 visual-mode skill             # is this skill installed and current? (exit status 0 = yes)
@@ -166,7 +169,10 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
    `watch` remembers what it printed, so re-arming does not lose or repeat batches.
 2. Tell the user they can press Record, talk while pointing, and press Implement (or turn on Auto).
 3. On each batch event:
-   - `visual-mode say "Batch n: reading"`
+   - `visual-mode outcome <n> working "reading"`: the batch's row in the widget shows it is being implemented.
+     Every batch ends with an outcome too (below): `done` (with `--pr <link>` when there is a pull request),
+     `question` or `failed`. An older visual-mode without `outcome` prints its help instead: use
+     `visual-mode say "Batch n: …"` then.
    - Read `timeline.md`. Read the `zoom` image of every SAID and CALL moment (that is what the user pointed at) and
      the `full` images when you need the context of the page. Read the END STATE frame to know the current state.
      Read the `after` frames and the SCREEN CHANGED / SHOWN BRIEFLY entries when the user talks about what
@@ -182,7 +188,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
        analysieren"), a feature idea that needs design, or remarks spread over several topics. Do not change code.
        Summarize the points in chat (one line each, with what you see in the frames), propose a scope for each
        (quick fix, own PR, analysis first, not now), recommend where to start, and ask. Show
-       `visual-mode say "Batch n: question in terminal"`. Act when the user answers; one answer can start several
+       `visual-mode outcome <n> question "<the question in a few words>"`. Act when the user answers; one answer can start several
        PRs (in the `pr` mode, one fork per PR).
      A batch can be both: deliver the concrete remarks, and ask about the rest in the same message.
    - Map what was said + pointed at to concrete changes in what lies behind it, in the folder you run in
@@ -205,7 +211,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
           with what the user said (quoted, from the transcript), what changed, the tests run, and
           **before/after screenshots** (see below). No co-author lines.
        3. `git switch` back to the default branch, and give the PR link in chat and a short note in the
-          widget (`visual-mode say "Batch n: PR #123 ..."`).
+          widget: `visual-mode outcome <n> done --pr <PR link> "<what changed, max ~60 chars>"`.
        A later batch that corrects an earlier one that is still open goes onto that batch's branch and PR.
      - **Commit to main** (`main`): `git switch <default branch>` and `git pull --ff-only`, edit, run the
        relevant tests, commit, push. No pull request; describe the change and the tests in chat.
@@ -231,17 +237,19 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
      `> [!WARNING]` followed by `> **Database migration:** <file>: <what it does, e.g. adds column x to table y>`
      and whether it is additive and rollout-safe. With several batches on one PR, the note stays at the top.
      In the `main` mode, say it first in chat. A fork reports it back, and the chat summary and widget note
-     mention it (`visual-mode say "Batch n: PR #123 (DB migration) ..."`).
+     mention it (`visual-mode outcome <n> done --pr <PR link> "DB migration: ..."`).
      A batch with nothing to change (no speech, only clicking) gets no commit and no PR.
-   - `visual-mode say "Batch n: <what changed, max ~60 chars>"` so the user sees it on screen,
-     and give a short summary in chat. If a remark is ambiguous, ask in chat and say so in the widget
-     ("Batch n: question in terminal").
+   - `visual-mode outcome <n> done [--pr <PR link>] "<what changed, max ~60 chars>"` so the user sees it on
+     screen, on the batch's row (`--pr` with the pull request the batch went to: its own, or the branch's in
+     the `branch` mode), and give a short summary in chat. A batch with nothing to change: `done "nothing to
+     change"`; one you could not implement: `failed "<why>"`. If a remark is ambiguous, ask in chat and say so in the widget
+     (`visual-mode outcome <n> question "<the question in a few words>"`).
    - If the app needs a reload/rebuild to show the change, do it (or tell the user) so the next batch shows the new state.
 4. Batches arrive while you work; handle them in order. A later batch can correct an earlier one; the newest wins.
 5. **New PR per batch: one forked agent per batch.** Only in the `pr` mode (each batch's `Deliver:` line), and
    only when your harness can run sub-agents in parallel (Claude Code: the Agent tool with
    `subagent_type: "fork"`): batches then share no branch, so they run in parallel. Without sub-agents,
-   handle the batches yourself, in order, as in step 3. On each batch event, after `visual-mode say "Batch n: reading"`, fork one agent for that batch and
+   handle the batches yourself, in order, as in step 3. On each batch event, after `visual-mode outcome <n> working "reading"`, fork one agent for that batch and
    go back to waiting; do not work on the batch yourself. Its prompt names the batch (`timeline.md` path,
    number) and these rules:
    - Its own git worktree from the default branch (`git worktree add -b visual-mode/batch-<n>-<slug>
@@ -251,7 +259,7 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
      worktree may need what is not in git: copy ignored binaries from the main checkout when they fail
      (entropy-data: `tailwindcss`, whose download can come with a broken signature, so macOS kills it).
    - Everything else as in step 3: read the batch, change, test, commit, push, PR with before/after
-     screenshots, `visual-mode say "Batch n: PR #… …"`. A batch that only needs a question: it reports the
+     screenshots, `visual-mode outcome <n> done --pr <PR link> "<what changed>"`. A batch that only needs a question: it reports the
      question back instead of guessing.
    - It reports back the PR link, what changed and the tests, or the question; you relay that in chat.
    A batch that corrects an earlier one whose fork is still running: wait for that fork, then give the
@@ -276,8 +284,9 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
   the user wants to see or hear a batch again, `visual-mode video <n>` plays its video while it is kept.
   `visual-mode status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
 - The recorded screen is picked with the widget's display button (left of the gear), or with `visual-mode screens` /
-  `visual-mode screen <n|name|none>` (default: the last pick, else the display the widget starts on).
-  "No screen" disables recording (and pauses a running one). While the app runs and is not
+  `visual-mode screen <n|name>` (default: the last pick, else the display the widget starts on). A screen is
+  always selected: when the selected display is unplugged, another is (the widget's), and a recording of the
+  one that went away pauses rather than record another display unasked. While the app runs and is not
   recording, the selected display shows a grey "Ready" frame (orange frame and "Paused" badge while something recorded is not sent yet). Picking a screen flashes
   "This screen will be recorded" on it for 2s; while recording, switching moves the recording at once
   and keeps what was recorded so far in the batch. While recording, that display gets a pulsing red frame and a
