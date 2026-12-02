@@ -34,6 +34,8 @@ Commands:
                            VISUAL_MODE_VIDEO_HOURS (24); prints their paths and one sheet with all of them
   visual-mode show [n]         open the window with batch n (default: the latest): what was said, when, and
                            how it was transcribed (also: click a batch in the widget's Log)
+  visual-mode video [n]        play the video of batch n (default: the latest), with sound, while it is kept
+                           (VISUAL_MODE_VIDEO_HOURS, 24)
   visual-mode retry <n>        process a failed batch again from the raw video it kept
   visual-mode retranscribe <n> [mac|whisper|openai] [--send]   transcribe batch n again from its kept video
                            (with sound, from visual-mode 1.2.1 on) and make its frames and timeline anew;
@@ -438,6 +440,7 @@ def ensure_sck() -> None:
 SETTINGS_PANES = {
     "screen": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
     "microphone": "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+    "quiet": "x-apple.systempreferences:com.apple.Sound-Settings.extension",  # Sound, with the input volume
 }
 
 
@@ -478,6 +481,14 @@ def permission_problems() -> list[dict]:
         log("microphone check failed", error=repr(e))
     if mic and not any(p["kind"] == "microphone" for p in problems):
         problems.append({"kind": "mic", "text": mic})
+    if not mic and not problems:
+        try:
+            quiet = voice_problem()
+        except Exception as e:  # noqa: BLE001
+            quiet = None
+            log("voice check failed", error=repr(e))
+        if quiet:
+            problems.append({"kind": "quiet", "text": quiet})
     try:
         blocked = picked_speech() == "openai" and openai_key() and openai_blocked()
     except Exception as e:  # noqa: BLE001
@@ -1354,6 +1365,7 @@ class Controller:
         if "result" not in done:
             raise BatchFailed(done.get("error") or f"the batch process ended with code {code} (see app.log)")
         _last_language = done.get("language") or _last_language
+        note_voice(done["result"])
         return done["result"]
 
     def state(self) -> dict:
@@ -1610,6 +1622,62 @@ def max_volume(wav: Path) -> float:
                         "-f", "null", "-"], capture_output=True, text=True)
     m = re.search(r"max_volume:\s*(-?[\d.]+) dB", r.stderr)
     return float(m.group(1)) if m else -91.0
+
+
+VOICE_TARGET = -20.0  # dB: a voice from a microphone close by (headset, USB), as voice_level measures it
+VOICE_QUIET = -30.0  # below this the voice was very quiet: the timeline and the widget say so
+VOICE_GAIN_MAX = 30.0  # dB: raised at most this much for transcription
+
+
+def voice_level(wav: Path) -> float:
+    """How loud the voice is in a 16 kHz sound file: the level (dB) of its loudest 2% of tenths of a second. Pauses
+    do not count, so a batch with long silences still shows how loud the speaking was. -91: silent."""
+    r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(wav), "-af",
+                        "asetnsamples=n=1600:p=0,astats=metadata=1:reset=1:measure_perchannel=none:"
+                        "measure_overall=RMS_level,ametadata=print:key=lavfi.astats.Overall.RMS_level",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    levels = sorted(float(x) for x in re.findall(r"RMS_level=(-?\d+(?:\.\d+)?)\b", r.stderr))
+    return levels[min(len(levels) - 1, int(len(levels) * 0.98))] if levels else -91.0
+
+
+def raise_voice(wav: Path, level: float) -> float:
+    """Raise a quiet voice to VOICE_TARGET for transcription, like the automatic gain of a video call (but for the
+    whole file at once): the transcribers and the checks for silence then work as with a microphone close by. The
+    loudest moments (a click, a cough) are limited instead of clipped. The batch's video keeps its sound as it was.
+    Returns the gain in dB (0: loud enough already)."""
+    gain = min(VOICE_GAIN_MAX, VOICE_TARGET - level)
+    if gain < 3:
+        return 0.0
+    louder = wav.with_name(wav.stem + "-louder.wav")
+    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(wav), "-af",
+                    f"volume={gain:.1f}dB,alimiter=limit=0.9:level=false", str(louder)], check=True)
+    louder.replace(wav)
+    return round(gain, 1)
+
+
+quiet_voice: dict | None = None  # the last batch's voice when it was very quiet: {"db", "mic", "batch"}
+
+
+def note_voice(result: dict) -> None:
+    """After a batch: remember its voice for the banner when it was very quiet, forget it when it was not. A batch
+    transcribed again says nothing about the microphone now."""
+    global quiet_voice
+    voice = result.get("voice")
+    if voice is None or result.get("retranscribed"):
+        return
+    quiet_voice = {"db": voice["db"], "mic": voice["mic"], "batch": result["batch"]} \
+        if voice["db"] < VOICE_QUIET else None
+    if quiet_voice:
+        log("voice very quiet", **quiet_voice)
+
+
+def voice_problem(mic: str | None = None) -> str | None:
+    """For the banner: the last batch's voice was very quiet, and the microphone that recorded it is still used."""
+    quiet = quiet_voice
+    if not quiet or quiet.get("mic") != (default_audio_device() if mic is None else mic):
+        return None
+    return (f"Batch {quiet['batch']}: your voice was very quiet ({quiet['db']:.0f} dB) on {quiet['mic']}. "
+            "Speak closer or raise its input volume")
 
 
 CONFIG = HOME / "config.json"
@@ -2263,11 +2331,12 @@ def place_sentences(pieces: list[tuple[float, float, str]],
 
 
 last_timing = ""  # how the last OpenAI transcript was timed, for the batch's "Transcribed with" line
+last_voice: dict = {}  # how loud the voice was in the last transcribed sound: {"db", "seconds", "mic", "gain"}
 _heard: list[tuple[float, float, str]] = []  # the words the last transcription heard, with times in its sound file
 last_words: list[tuple[float, float, str]] = []  # the same at wall-clock times: for spoken cues (see spoken_cues)
 
 
-def openai_transcribe(wav: Path, workdir: Path, i: int) -> tuple[list, str | None]:
+def openai_transcribe(wav: Path, workdir: Path, i: int, gain: float = 0.0) -> tuple[list, str | None]:
     """Transcribe with OpenAI, piece by piece (four at a time): ([(from_s, to_s, sentence)], language). OpenAI
     gives no times: meanwhile the Mac's speech recognition hears the words with theirs, and each sentence takes
     the time of its words (see place_sentences)."""
@@ -2281,7 +2350,7 @@ def openai_transcribe(wav: Path, workdir: Path, i: int) -> tuple[list, str | Non
         piece = workdir / f"audio-{i}-{k}.wav"
         subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t",
                         f"{b - a:.3f}", "-i", str(wav), str(piece)], check=True)
-        if max_volume(piece) >= -42:  # silent pieces are not sent (whisper invents text on them, too)
+        if max_volume(piece) - gain >= -42:  # silent pieces are not sent (whisper invents text on them, too)
             jobs.append((a, b, piece))
     with ThreadPoolExecutor(max_workers=5) as pool:
         heard = pool.submit(mac_word_times, wav) if jobs else None
@@ -2300,6 +2369,7 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: st
     global _last_language, last_speech_service
     last_words.clear()
     _heard.clear()
+    last_voice.clear()
     if seg.audio == "none":
         return [], None
     wav = workdir / f"audio-{i}.wav"
@@ -2308,9 +2378,13 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: st
                     str(wav)], check=True)
     vol = max_volume(wav)
     log("transcribe", seg=seg.path.name, start=a, end=b, max_volume_db=vol)
+    level = voice_level(wav)
+    last_voice.update(db=level, seconds=b - a, mic=seg.audio, gain=0.0)
     if vol < -42:
-        log("transcribe skipped: too quiet", seg=seg.path.name)
+        log("transcribe skipped: too quiet", seg=seg.path.name, voice_db=level)
         return [], None
+    gain = last_voice["gain"] = raise_voice(wav, level)
+    log("voice level", seg=seg.path.name, voice_db=level, raised_db=gain)
     words = transcription_words()
     base = seg.actual_start + a
     asked, service = service, service or speech_service()
@@ -2318,7 +2392,7 @@ def transcribe(seg: Clip, a: float, b: float, workdir: Path, i: int, service: st
         name = (f"OpenAI {OPENAI_MODEL}, in the cloud" if service == "openai" else
                 "the Mac's speech recognition (SpeechAnalyzer), on this Mac")
         try:
-            found, lang = openai_transcribe(wav, workdir, i) if service == "openai" else apple_transcribe(wav)
+            found, lang = openai_transcribe(wav, workdir, i, gain) if service == "openai" else apple_transcribe(wav)
             last_speech_service = f"{name}; {last_timing}" if service == "openai" else name
             _last_language = lang or _last_language
             last_words[:] = [(base + x, base + y, w) for x, y, w in _heard]
@@ -2694,7 +2768,7 @@ def process_batch(job: dict, d: Path) -> dict:
         video = json.loads((d / "video.json").read_text())
         segs = []
         for c in video["clips"]:
-            clip = Clip(d / c["file"], c["screen"], "kept", c["actual_start"], c["duration"], c["clip_from"],
+            clip = Clip(d / c["file"], c["screen"], c.get("audio") or "kept", c["actual_start"], c["duration"], c["clip_from"],
                         c["clip_to"], c.get("capture"))
             clip.lag = c.get("lag", 0.0)
             segs.append(clip)
@@ -2715,7 +2789,7 @@ def process_batch(job: dict, d: Path) -> dict:
         raise RuntimeError("no recorded video for this batch (recorder produced no chunks)")
 
     # 1. transcript (wall-clock timestamps), and each word heard with its time
-    speech, lang, heard = [], None, []
+    speech, lang, heard, voices = [], None, [], []
     for i, s in enumerate(segs):
         if s.duration < 0.3 or s.actual_start is None:
             continue
@@ -2726,15 +2800,18 @@ def process_batch(job: dict, d: Path) -> dict:
         res, l = transcribe(s, a, b, work, i, job.get("service") or "")
         speech += res
         heard += last_words
+        voices += [dict(last_voice)] if last_voice else []
         lang = lang or l
     speech.sort()
+    # how loud the voice was: the loudest part's (a quiet batch is told in the timeline and the widget)
+    voice = max(voices, key=lambda v: v["db"]) if voices else None
     log("transcript", batch=no, sentences=len(speech), lang=lang,
         segs=" ".join(f"{s.path.name}:{s.duration:.1f}s" for s in segs))
 
     if not speech and not job["manual"] and not again:
         shutil.rmtree(d, ignore_errors=True)
         emit({"batch": no, "skipped": "no speech", "t": now()})
-        return {"batch": no, "skipped": True, "moments": 0}
+        return {"batch": no, "skipped": True, "moments": 0, "voice": voice}
 
     # 2. pointing moments
     def in_range(s):
@@ -2876,7 +2953,7 @@ def process_batch(job: dict, d: Path) -> dict:
                                 "-c", "copy", str(dst)], check=False)
             if dst.exists() and dst.stat().st_size > 0:
                 clips.append(dict(file=dst.name, screen=c.screen, actual_start=c.actual_start, duration=c.duration,
-                                  clip_from=c.clip_from, clip_to=c.clip_to, capture=c.capture, lag=c.lag))
+                                  clip_from=c.clip_from, clip_to=c.clip_to, capture=c.capture, lag=c.lag, audio=c.audio))
         if clips:
             video_until = None if KEEP_VIDEO else now() + hours * 3600
             (d / "video.json").write_text(json.dumps({"until": video_until, "kept": True, "clips": clips}))
@@ -2895,6 +2972,11 @@ def process_batch(job: dict, d: Path) -> dict:
         info.append(f"- Transcribed with {last_speech_service}"
                     + (f", again at {time.strftime('%H:%M on %b %d')} (the first timeline: timeline-before.md)"
                        if again else ""))
+    if voice and voice["db"] < VOICE_QUIET:
+        mic = f" from {voice['mic']}" if voice["mic"] != "kept" else ""  # kept: a video from before 1.8
+        info.append(f"- Sound: the voice was very quiet ({voice['db']:.0f} dB{mic}; a microphone close "
+                    f"by gives about {VOICE_TARGET:.0f} dB), raised for transcription: the transcript may miss or "
+                    "mishear words")
     if gaps:
         info.append("- Recording gaps (the recorder failed and was restarted; anything said then is missing): "
                     + ", ".join(f"{fmt_dur(a - t0)}–{fmt_dur(b - t0)}" for a, b in gaps))
@@ -2922,7 +3004,7 @@ def process_batch(job: dict, d: Path) -> dict:
     if again:
         event.update(retranscribed=True, send=bool(job.get("send")))  # for the agent only with --send
     emit(event)
-    return event
+    return dict(event, voice=voice)
 
 
 def area_pt(box: tuple | None, seg: Clip) -> list | None:
@@ -3024,6 +3106,7 @@ def expire_videos() -> None:
             if v.get("kept") and v.get("until") and now() > v["until"]:
                 for c in v["clips"]:
                     (vj.parent / c["file"]).unlink(missing_ok=True)
+                    (vj.parent / c["file"]).with_suffix(".mp4").unlink(missing_ok=True)  # made to play it
                 v["kept"] = False
                 vj.write_text(json.dumps(v))
                 log("batch video deleted (time is up)", batch=vj.parent.name)
@@ -4571,7 +4654,7 @@ def run_app() -> None:
         @objc.python_method
         def buildBatchWindow(self):
             """A window with one batch: when, how it was transcribed, and what was said, sentence by sentence."""
-            W, H = 600, 520
+            W, H = 700, 520
             w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
                 K.NSMakeRect(0, 0, W, H),
                 K.NSWindowStyleMaskTitled | K.NSWindowStyleMaskClosable | K.NSWindowStyleMaskResizable,
@@ -4580,7 +4663,7 @@ def run_app() -> None:
             w.setLevel_(K.NSStatusWindowLevel)  # not behind the widget
             w.setCollectionBehavior_(K.NSWindowCollectionBehaviorCanJoinAllSpaces
                                      | K.NSWindowCollectionBehaviorFullScreenAuxiliary)
-            w.setMinSize_(K.NSMakeSize(560, 240))
+            w.setMinSize_(K.NSMakeSize(690, 240))
             v = w.contentView()
             scroll = K.NSScrollView.alloc().initWithFrame_(K.NSMakeRect(12, 52, W - 24, H - 64))
             scroll.setHasVerticalScroller_(True)
@@ -4611,6 +4694,8 @@ def run_app() -> None:
                                          "and what the screen did. Click a picture's line to see the whole screen")
             self.batch_shots.setState_(1 if config_value("batch_screenshots", False) else 0)
             v.addSubview_(self.batch_shots)
+            self.batch_video = button("Play video", "onBatchVideo:", W - 12 - 150 - 4 - 110, 110, right=True)
+            self.batch_video.setToolTip_("Play the batch's video with its sound (kept for a while, then deleted)")
             self.batch_again = button("Transcribe again", "onBatchAgain:", W - 12 - 150, 150, right=True)
             self.batch_again.setToolTip_(f"Transcribe this batch again from its video, with the speech picked in "
                                          f"the options; its timeline is made anew")
@@ -4706,6 +4791,7 @@ def run_app() -> None:
             self.batch_finder.setEnabled_(info["dir"] is not None)
             self.batch_timeline.setEnabled_(info["timeline"])
             self.batch_again.setEnabled_(info["again"] and not state.startswith(("processing", "transcribing")))
+            self.batch_video.setEnabled_(info["again"])
 
         def onBatchShots_(self, sender):
             set_config("batch_screenshots", bool(sender.state()))
@@ -4721,6 +4807,20 @@ def run_app() -> None:
             d = batch_dir(self.batch_shown)
             if d and (d / "timeline.md").exists():
                 subprocess.Popen(["open", str(d / "timeline.md")])
+
+        def onBatchVideo_(self, sender):
+            no = self.batch_shown
+            log("ui click: play video", batch=no)
+
+            def run():
+                try:
+                    play_batch_video(no)
+                except Exception as e:  # noqa: BLE001
+                    log_exc("play video failed", e, batch=no)
+                    self.batch_error = str(e)
+                    self.batch_key = None
+
+            threading.Thread(target=run, daemon=True, name="ui:play video").start()
 
         def onBatchAgain_(self, sender):
             no = self.batch_shown
@@ -5886,6 +5986,57 @@ def batch_dir(no: int | None = None) -> Path | None:
     return next(iter(sorted(BATCHES.glob(f"{int(no):04d}-*"))), None)
 
 
+def batch_videos(d: Path) -> list[Path]:
+    """The videos (with sound) batch folder d still keeps, in the order they were recorded (one per screen)."""
+    try:
+        video = json.loads((d / "video.json").read_text())
+    except (OSError, ValueError):
+        return []
+    if not video.get("kept"):
+        return []
+    return [d / c["file"] for c in video.get("clips", []) if (d / c["file"]).exists()]
+
+
+def play_batch_video(no: int | None = None) -> list[Path]:
+    """Open the videos of batch no (default: the latest) in the Mac's player. They are kept as Matroska, which
+    QuickTime does not open: each is copied into an .mp4 beside it once (in a moment: the picture and the sound are
+    copied, not encoded again), deleted with the video. Returns what was opened; raises when there is none."""
+    d = batch_dir(no)
+    if not d:
+        raise RuntimeError(f"there is no batch {no}" if no is not None else "there is no batch yet")
+    videos = batch_videos(d)
+    if not videos:
+        raise RuntimeError(f"batch {d.name.split('-')[0].lstrip('0')} keeps no video (deleted after "
+                           f"{video_hours():g} hours)")
+    opened = []
+    for v in videos:
+        mp4 = v.with_suffix(".mp4")
+        if not mp4.exists() or mp4.stat().st_mtime < v.stat().st_mtime:
+            tmp = mp4.with_name(mp4.stem + ".part.mp4")
+            r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(v), "-map", "0",
+                                "-c", "copy", "-tag:v", "avc1", "-movflags", "+faststart", str(tmp)],
+                               capture_output=True, text=True)
+            if r.returncode == 0:
+                tmp.replace(mp4)
+            else:  # another player (IINA, VLC) may still open the original
+                tmp.unlink(missing_ok=True)
+                log("batch video: mp4 failed", video=str(v), error=r.stderr[-300:])
+                mp4 = v
+        opened.append(mp4)
+    log("batch video play", batch=d.name, files=" ".join(p.name for p in opened))
+    open_files(opened)
+    return opened
+
+
+def open_files(paths: list[Path]) -> None:
+    """Open files in their usual app (a video: the Mac's player)."""
+    if WINDOWS:
+        for p in paths:
+            os.startfile(str(p))  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["open", *map(str, paths)])
+
+
 def batch_summary(no: int, state: str = "") -> dict:
     """What the widget's batch window shows: {"head": [lines], "speech": [(m:ss, text)], "note": str,
     "dir": Path | None, "timeline": bool, "again": bool (can be transcribed again)}."""
@@ -6316,6 +6467,16 @@ def main(argv: list[str]) -> None:
         elif cmd == "screen":
             which = " ".join(argv[2:])
             r = api("POST", "/screen?which=" + urllib.parse.quote(which))
+        elif cmd == "video":
+            arg = argv[2] if len(argv) > 2 else ""
+            if arg and not arg.isdigit():
+                sys.exit("usage: visual-mode video [batch number]   (the latest batch without a number)")
+            try:
+                for p in play_batch_video(int(arg) if arg else None):
+                    print(p)
+            except RuntimeError as e:
+                sys.exit(str(e))
+            return
         elif cmd == "show":
             arg = argv[2] if len(argv) > 2 else ""
             if arg and not arg.isdigit():

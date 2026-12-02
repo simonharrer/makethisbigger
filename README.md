@@ -115,7 +115,8 @@ In the widget you also pick where the agent puts its changes (a new pull request
 on main; one branch or pull request; or no instructions at all) and, with the display button next to the gear, the display that is recorded. **Discard** throws away
 what was recorded but not sent yet. The display that is recorded has a frame around it, grey when ready, red
 while recording and orange while paused with something not sent yet. **Log** unfolds the agent's latest message and the last batches you sent; click a batch to read what was said, with its
-screenshots if you like and the model that transcribed it (or `visual-mode show <n>`), and to transcribe it again.
+screenshots if you like and the model that transcribed it (or `visual-mode show <n>`), to play its video with sound
+(`visual-mode video <n>`, for 24 hours), and to transcribe it again.
 The gear opens the options: the microphone, automatic sending, how your speech is transcribed (languages, speech
 model, words to expect), shortcuts, and how long videos are kept. Speech can be transcribed three ways: with
 whisper on your Mac (default), with the Mac's own speech recognition (macOS 26 or later; fast, weaker with jargon), or

@@ -25,6 +25,10 @@ Each sent batch becomes `~/.visual-mode/batches/<nnnn>-<time>/timeline.md` with:
   transcribe the batch again while its video is kept: `visual-mode retranscribe <n> [mac | whisper | openai]`.
   It waits until done, makes the moments, frames and timeline anew (the first timeline stays as
   `timeline-before.md`), and prints the new transcript; then read the new `timeline.md`
+- a `Sound: the voice was very quiet` line: the microphone was too far away or set too low. Transcribing again
+  rarely helps then. Tell the user, and ask about the parts you cannot make sense of instead of guessing. A
+  microphone close by helps the most: a headset or a USB microphone. Otherwise they can raise the input
+  volume in System Settings → Sound → Input. The widget shows a banner too
 
 This skill is written for any coding agent that can run shell commands and read files and images (Claude Code,
 Codex, Gemini CLI, opencode, …). Where a step depends on what your harness can do, both ways are given.
@@ -262,7 +266,8 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
   `watch` does not show them to you.
 - The widget shows the unsent recorded time (frozen while paused) and a folded log ("Log") of the last
   4 batches (time, number, length, auto/manual, processing / → agent / skipped / failed); clicking one
-  opens a window with its transcript (`visual-mode show <n>` does the same).
+  opens a window with its transcript (`visual-mode show <n>` does the same) and a Play video button: when
+  the user wants to see or hear a batch again, `visual-mode video <n>` plays its video while it is kept.
   `visual-mode status` returns the same as `unsent_seconds`, `paused_with_unsent` and `history`.
 - The recorded screen is picked with the widget's display button (left of the gear), or with `visual-mode screens` /
   `visual-mode screen <n|name|none>` (default: the last pick, else the display the widget starts on).
@@ -281,7 +286,8 @@ Never test with `say` or other audio playback; the user may be in a call. Only r
   Recording or Microphone permission is missing for the app visual-mode runs in, when the microphone the user
   picked is not connected (another input, or none, records instead: offer the connected ones from
   `visual-mode audio` and pick the one the user names with `visual-mode audio <name>`; the banner's Choose…
-  button does the same), when the capture falls back, or when this skill is missing or outdated (`skill` in the status; the banner's button installs it).
+  button does the same), when the last batch's voice was very quiet on the microphone still in use, when the
+  capture falls back, or when this skill is missing or outdated (`skill` in the status; the banner's button installs it).
 - `visual-mode status` shows `ui_tick_age`: seconds since the widget last refreshed. Above a few
   seconds the widget is frozen (clicks still reach the app but nothing updates); `watch` then prints
   `VISUAL-MODE ERROR widget not refreshing`. Check the log for `ui refresh failed`.

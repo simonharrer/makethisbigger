@@ -532,3 +532,71 @@ def test_without_the_counter_the_batch_events_count():
         f.write(json.dumps({"batch": last + 40, "skipped": "no speech", "t": 0}) + "\n")
     vm.BATCH_COUNTER.unlink()
     assert vm.take_batch_number() == last + 41
+
+
+# -- a quiet voice ---------------------------------------------------------------------------------------------------
+
+def tone(path: Path, db: float, seconds: float = 1.0, silence: float = 4.0) -> Path:
+    """A 16 kHz sound file: a tone whose level (RMS) is db, then silence."""
+    amplitude = 10 ** ((db + 3.01) / 20)  # a sine's RMS is its amplitude / √2
+    subprocess.run([vm.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    f"aevalsrc={amplitude:.6f}*sin(2*PI*440*t):s=16000:d={seconds}", "-af",
+                    f"apad=pad_dur={silence}", "-ac", "1", str(path)], check=True)
+    return path
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_voice_level_ignores_the_pauses(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "FFMPEG", shutil.which("ffmpeg"))
+    assert vm.voice_level(tone(tmp_path / "a.wav", -22)) == pytest.approx(-22, abs=0.5)
+    assert vm.voice_level(tone(tmp_path / "b.wav", -22, seconds=0.3, silence=10)) == pytest.approx(-22, abs=0.5)
+    assert vm.voice_level(tone(tmp_path / "c.wav", -91, seconds=0.1)) < -80
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_quiet_voice_is_raised_for_transcription(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "FFMPEG", shutil.which("ffmpeg"))
+    quiet = tone(tmp_path / "quiet.wav", -40)
+    assert vm.raise_voice(quiet, vm.voice_level(quiet)) == pytest.approx(20, abs=0.5)
+    assert vm.voice_level(quiet) == pytest.approx(vm.VOICE_TARGET, abs=0.5)
+    loud = tone(tmp_path / "loud.wav", -19)
+    assert vm.raise_voice(loud, vm.voice_level(loud)) == 0.0
+    assert vm.voice_level(loud) == pytest.approx(-19, abs=0.5)
+
+
+def test_a_quiet_batch_shows_in_the_banner_while_its_microphone_is_used(monkeypatch):
+    monkeypatch.setattr(vm, "quiet_voice", None)
+    mic = "MacBook Pro Microphone"
+    vm.note_voice({"batch": 110, "voice": {"db": -38.2, "mic": mic, "seconds": 200, "gain": 18}})
+    assert vm.voice_problem(mic) == ("Batch 110: your voice was very quiet (-38 dB) on MacBook Pro Microphone. "
+                                     "Speak closer or raise its input volume")
+    assert vm.voice_problem("USB Advanced Audio Device") is None  # another microphone now
+    vm.note_voice({"batch": 111, "retranscribed": True, "voice": {"db": -20, "mic": mic}})
+    assert vm.voice_problem(mic)  # transcribing an old batch again says nothing about the microphone now
+    vm.note_voice({"batch": 112, "skipped": True, "moments": 0})  # nothing recorded: no level
+    assert vm.voice_problem(mic)
+    vm.note_voice({"batch": 113, "voice": {"db": -21, "mic": mic}})
+    assert vm.voice_problem(mic) is None
+
+
+# -- playing a batch's video -----------------------------------------------------------------------------------------
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_batch_video_plays_as_mp4_and_goes_with_the_video(monkeypatch):
+    monkeypatch.setattr(vm, "FFMPEG", shutil.which("ffmpeg"))
+    opened = []
+    monkeypatch.setattr(vm, "open_files", opened.extend)
+    no = vm.take_batch_number()
+    d = vm.BATCHES / f"{no:04d}-20270101-140000"
+    d.mkdir(parents=True)
+    subprocess.run([vm.FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=320x200:d=1:r=5",
+                    "-f", "lavfi", "-i", "sine=d=1", "-c:v", "libx264", "-c:a", "aac", "-shortest",
+                    str(d / "video-0.mkv")], check=True)
+    (d / "video.json").write_text(json.dumps({"until": vm.now() + 60, "kept": True, "clips": [{"file": "video-0.mkv"}]}))
+    assert vm.play_batch_video(no) == [d / "video-0.mp4"]
+    assert opened == [d / "video-0.mp4"] and (d / "video-0.mp4").stat().st_size > 0
+    (d / "video.json").write_text(json.dumps({"until": vm.now() - 1, "kept": True, "clips": [{"file": "video-0.mkv"}]}))
+    vm.expire_videos()
+    assert not (d / "video-0.mkv").exists() and not (d / "video-0.mp4").exists()
+    with pytest.raises(RuntimeError, match="keeps no video"):
+        vm.play_batch_video(no)
